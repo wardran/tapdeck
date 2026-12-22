@@ -3,11 +3,17 @@
 //! The webview hands over one colour per key. A thread passes the newest one on
 //! about 30 times a second, so a slow keyboard can never hold up the music.
 //!
-//! Two ways out: straight to a Redragon K617 over USB, or through OpenRGB, a
-//! separate app that knows hundreds of keyboards.
+//! Two ways out are straight over USB: some Redragon boards, and any keyboard
+//! that follows the open lighting standard. The others go through an app that
+//! knows its keyboards: OpenRGB, Razer Synapse or SteelSeries GG.
 
-pub mod k617;
-pub mod openrgb;
+mod hid;
+mod http;
+mod lamparray;
+mod openrgb;
+mod razer;
+mod redragon;
+mod steelseries;
 
 use std::{
     path::PathBuf,
@@ -16,7 +22,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use serde::Serialize;
+use hidapi::HidApi;
+use serde::{Deserialize, Serialize};
 
 /// The keys a frame has a colour for, as browser key codes. `KEYS` in
 /// `src/lib/keylights.svelte.ts` must list the same ones in the same order.
@@ -32,6 +39,15 @@ pub const KEYS: [&str; 61] = [
     "Slash", "ShiftRight",
     "ControlLeft", "MetaLeft", "AltLeft", "Space", "AltRight", "Fn", "ContextMenu", "ControlRight",
 ];
+/// The standard USB code each of `KEYS` types. Fn has none.
+#[rustfmt::skip]
+const USB_CODE: [u8; KEYS.len()] = [
+    41, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 45, 46, 42,
+    43, 20, 26, 8, 21, 23, 28, 24, 12, 18, 19, 47, 48, 49,
+    57, 4, 22, 7, 9, 10, 11, 13, 14, 15, 51, 52, 40,
+    225, 29, 27, 6, 25, 5, 17, 16, 54, 55, 56, 229,
+    224, 227, 226, 44, 230, 0, 101, 228,
+];
 pub const FRAME: usize = KEYS.len() * 3;
 
 /// Red, green and blue for each of `KEYS`.
@@ -40,7 +56,15 @@ pub type Frame = [u8; FRAME];
 /// A keyboard that can show frames.
 pub trait Board: Send {
     fn name(&self) -> String;
+    /// The shortest time between frames.
+    fn pace(&self) -> Duration {
+        FRAME_TIME
+    }
     fn show(&mut self, frame: &Frame) -> Result<(), String>;
+    /// Called about once a second while nothing changes.
+    fn idle(&mut self) -> Result<(), String> {
+        Ok(())
+    }
     /// Gives the keyboard its own lighting back.
     fn finish(&mut self) -> Result<(), String>;
 }
@@ -182,7 +206,7 @@ fn run<F: FnMut() -> Result<Box<dyn Board>, String>>(link: Link, mut find: F) {
             }
             Some(problem) => {
                 drop(board);
-                // Some K617s are said to restart when they dislike a frame. Trying again
+                // Some Redragons are said to restart when they dislike a frame. Trying again
                 // and again would leave the user unable to type, so give up quickly.
                 lost.retain(|t| t.elapsed() < Duration::from_secs(60));
                 lost.push(Instant::now());
@@ -207,16 +231,17 @@ fn run<F: FnMut() -> Result<Box<dyn Board>, String>>(link: Link, mut find: F) {
 
 /// Sends frames until told to stop (None) or something breaks (the reason).
 fn stream(link: &Link, board: &mut dyn Board) -> Option<String> {
+    const QUIET: Duration = Duration::from_millis(900);
     let (lock, bell) = &**link;
+    let pace = board.pace();
     let mut shown: Option<Frame> = None;
     let mut sent: Vec<Instant> = Vec::new();
+    let mut spoke = Instant::now();
     loop {
         let frame = {
             let mut s = lock.lock().unwrap();
-            while !s.fresh && !s.stop {
-                s = bell.wait_timeout(s, Duration::from_millis(500)).unwrap().0;
-                sent.retain(|t| t.elapsed() < Duration::from_secs(1));
-                s.status.rate = sent.len() as u32;
+            while !s.fresh && !s.stop && spoke.elapsed() < QUIET {
+                s = bell.wait_timeout(s, QUIET.saturating_sub(spoke.elapsed())).unwrap().0;
             }
             if s.stop {
                 return None;
@@ -225,30 +250,86 @@ fn stream(link: &Link, board: &mut dyn Board) -> Option<String> {
             s.frame
         };
         let started = Instant::now();
-        if let Some(f) = frame.filter(|f| shown.as_ref() != Some(f)) {
-            if let Err(e) = board.show(&f) {
-                return Some(e);
-            }
-            shown = Some(f);
-            sent.retain(|t| t.elapsed() < Duration::from_secs(1));
-            sent.push(Instant::now());
-            lock.lock().unwrap().status.rate = sent.len() as u32;
+        let new = frame.filter(|f| shown.as_ref() != Some(f));
+        let result = match &new {
+            Some(f) => board.show(f),
+            None if spoke.elapsed() >= QUIET => board.idle(),
+            None => Ok(()),
+        };
+        if let Err(e) = result {
+            return Some(e);
         }
-        if pause(link, FRAME_TIME.saturating_sub(started.elapsed())) {
+        if new.is_some() || spoke.elapsed() >= QUIET {
+            spoke = Instant::now();
+        }
+        if new.is_some() {
+            shown = new;
+            sent.push(Instant::now());
+        }
+        sent.retain(|t| t.elapsed() < Duration::from_secs(1));
+        lock.lock().unwrap().status.rate = sent.len() as u32;
+        if pause(link, pace.saturating_sub(started.elapsed())) {
             return None;
         }
     }
 }
 
-/// Your K617 if it is plugged in, any keyboard OpenRGB knows otherwise.
-pub fn find_any(saved: PathBuf) -> impl FnMut() -> Result<Box<dyn Board>, String> + Send {
-    move || match k617::find(&saved) {
-        Ok(Some(k)) => Ok(Box::new(k)),
-        Ok(None) => match openrgb::OpenRgb::connect(openrgb::ADDRESS) {
-            Ok(o) => Ok(Box::new(o)),
-            Err(e) => Err(e),
-        },
-        Err(e) => Err(e),
+/// How to reach the keyboard, as picked in Settings.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Route {
+    Auto,
+    Redragon,
+    Standard,
+    Razer,
+    SteelSeries,
+    OpenRgb,
+}
+
+const RAZER: u16 = 0x1532;
+const STEELSERIES: u16 = 0x1038;
+
+type Found = Result<Box<dyn Board>, String>;
+
+/// Looks for a keyboard. `saved` is where a Redragon's own lighting is kept safe.
+pub fn finder(route: Route, saved: PathBuf) -> impl FnMut() -> Found + Send {
+    move || {
+        let api = HidApi::new().map_err(|e| format!("USB devices can't be read ({e})."))?;
+        let maker = |id: u16| api.device_list().any(|d| d.vendor_id() == id);
+        let redragon = || -> Option<Found> { redragon::find(&api, &saved).map(|k| k.map(|k| Box::new(k) as _)).transpose() };
+        let standard = || -> Option<Found> { lamparray::find(&api).map(|k| k.map(|k| Box::new(k) as _)).transpose() };
+        let razer = || -> Found { Ok(Box::new(razer::Razer::connect()?)) };
+        let steelseries = || -> Found { Ok(Box::new(steelseries::SteelSeries::connect()?)) };
+        let openrgb = || -> Found { Ok(Box::new(openrgb::OpenRgb::connect(openrgb::ADDRESS)?)) };
+        match route {
+            Route::Redragon => redragon().unwrap_or_else(|| Err("No supported Redragon keyboard is plugged in.".into())),
+            Route::Standard => standard().unwrap_or_else(|| {
+                Err("No plugged-in keyboard offers the open lighting standard. On Windows, the ones that do are listed in Settings, under Personalisation, then Dynamic Lighting.".into())
+            }),
+            Route::Razer => razer(),
+            Route::SteelSeries => steelseries(),
+            Route::OpenRgb => openrgb(),
+            Route::Auto => {
+                // OpenRGB only answers when someone started its server, so that comes before guessing.
+                let mut problem = None;
+                for look in [&redragon as &dyn Fn() -> Option<Found>, &|| openrgb().ok().map(Ok), &standard] {
+                    match look() {
+                        Some(Ok(k)) => return Ok(k),
+                        Some(Err(e)) => problem = problem.or(Some(e)),
+                        None => {}
+                    }
+                }
+                for (id, connect) in [(STEELSERIES, &steelseries as &dyn Fn() -> Found), (RAZER, &razer)] {
+                    if maker(id) {
+                        match connect() {
+                            Ok(k) => return Ok(k),
+                            Err(e) => problem = problem.or(Some(e)),
+                        }
+                    }
+                }
+                Err(problem.unwrap_or_else(|| "No keyboard with lights found yet. Pick yours in the list to see what it needs.".into()))
+            }
+        }
     }
 }
 
@@ -295,6 +376,49 @@ mod tests {
         let shared = log.clone();
         l.start(move || Ok(Box::new(Fake { log: shared.clone(), fail_after: None, delay: Duration::from_millis(delay) })));
         (l, log)
+    }
+
+    #[test]
+    fn codes_are_right() {
+        let code = |k: &str| USB_CODE[KEYS.iter().position(|x| *x == k).unwrap()];
+        for (i, c) in ('A'..='Z').enumerate() {
+            assert_eq!(code(&format!("Key{c}")), 4 + i as u8);
+        }
+        for (i, c) in "1234567890".chars().enumerate() {
+            assert_eq!(code(&format!("Digit{c}")), 30 + i as u8);
+        }
+        assert_eq!((code("Enter"), code("Space"), code("Fn")), (40, 44, 0));
+        assert_eq!(USB_CODE.iter().collect::<std::collections::HashSet<_>>().len(), KEYS.len());
+    }
+
+    #[test]
+    fn a_quiet_keyboard_hears_from_us_every_second() {
+        struct Counts(Arc<Mutex<usize>>);
+        impl Board for Counts {
+            fn name(&self) -> String {
+                String::new()
+            }
+            fn show(&mut self, _: &Frame) -> Result<(), String> {
+                Ok(())
+            }
+            fn idle(&mut self) -> Result<(), String> {
+                *self.0.lock().unwrap() += 1;
+                Ok(())
+            }
+            fn finish(&mut self) -> Result<(), String> {
+                Ok(())
+            }
+        }
+        let n = Arc::new(Mutex::new(0));
+        let l = KeyLights::default();
+        let c = n.clone();
+        l.start(move || Ok(Box::new(Counts(c.clone()))));
+        for _ in 0..60 {
+            l.frame(&[7; FRAME]).unwrap();
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        l.stop();
+        assert!((2..=3).contains(&*n.lock().unwrap()));
     }
 
     #[test]

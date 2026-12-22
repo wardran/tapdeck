@@ -1,7 +1,7 @@
-import { analyse, colorOf, detectTempo, makePeaks, type Analysis, type Peaks } from './analysis';
+import { analyse, colorOf, detectTempo, makePeaks, skipSilence, type Analysis, type Peaks } from './analysis';
 import { engine } from './audio';
 import { pack, unpack } from './bundle';
-import { placeName } from './grid';
+import { placeName, type Timing } from './grid';
 import { CHAINS, fillOrder } from './keys';
 import { blankProject, newPad, readProject } from './project';
 import { store } from './storage';
@@ -10,7 +10,7 @@ import { baseName, plural, uid } from './util';
 
 const SETTINGS_KEY = 'tapdeck.settings';
 const defaults: Settings = {
-  keyset: 'harbour', room: 'auto', volume: 0.9, legends: 'letters', glow: 0.8, divisor: 4, keylights: false, keyBrightness: 1, keyBase: 0.22,
+  keyset: 'harbour', room: 'auto', volume: 0.9, legends: 'letters', glow: 0.8, divisor: 4, keylights: false, keyRoute: 'auto', keyBrightness: 1, keyBase: 0.22,
   soft: typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches,
 };
 
@@ -274,7 +274,7 @@ class App {
       this.busy = 'Finding the beat';
       const analysis = await this.analysisOf(source.id);
       const p = this.project!;
-      if (analysis) Object.assign(p, await detectTempo(analysis));
+      if (analysis) Object.assign(p, skipSilence(analysis, await detectTempo(analysis)));
       this.commit();
       await this.flush();
       this.past = [];
@@ -508,6 +508,36 @@ class App {
     } else if (before ?? after) {
       this.dropClips([(before ?? after)!.id]);
     }
+    this.commit();
+  }
+
+  /** Joins clips that touch into one. */
+  joinClips(ids: string[]) {
+    const p = this.project!;
+    const all = p.clips.filter((c) => ids.includes(c.id)).sort((a, b) => a.start - b.start);
+    const gone: string[] = [];
+    let keep = all[0];
+    for (const c of all.slice(1)) {
+      if (c.source === keep.source && c.start <= keep.end + 0.002) {
+        keep.end = Math.max(keep.end, c.end);
+        gone.push(c.id);
+      } else {
+        keep = c;
+      }
+    }
+    if (!gone.length) return;
+    this.dropClips(gone);
+    this.commit();
+  }
+
+  /** Changes the timing. Clips still named after their place get their new name. */
+  retime(change: (t: Timing) => void) {
+    const p = this.project!;
+    const before: Timing = { bpm: p.bpm, offset: p.offset, changes: p.changes.map((c) => ({ ...c })) };
+    const named = p.clips.filter((c) => c.name === placeName(before, c.start));
+    change(p);
+    p.changes = p.changes.filter((c) => c.at > p.offset + 0.01).sort((a, b) => a.at - b.at);
+    for (const c of named) c.name = placeName(p, c.start);
     this.commit();
   }
 

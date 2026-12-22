@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import type { KeyRoute } from '../lib/types';
   import { engine } from '../lib/audio';
   import { KEYSETS } from '../lib/palette';
   import { keylights } from '../lib/keylights.svelte';
@@ -19,6 +20,14 @@
     app.settings[key] = value;
     app.saveSettings();
   };
+  const routes: { id: KeyRoute; name: string; help: string }[] = [
+    { id: 'auto', name: 'Find it for me', help: 'Tries each way below in turn.' },
+    { id: 'redragon', name: 'Redragon K617, K631 Pro or KS82-B', help: 'Straight over USB. Close the Redragon software first.' },
+    { id: 'standard', name: 'Windows Dynamic Lighting keyboards', help: 'Straight over USB, for any brand that follows the open standard. If the lights fight, turn off Dynamic Lighting in Windows.' },
+    { id: 'razer', name: 'Razer', help: 'Needs Razer Synapse open, with Chroma Connect on.' },
+    { id: 'steelseries', name: 'SteelSeries', help: 'Needs SteelSeries GG open.' },
+    { id: 'openrgb', name: 'OpenRGB', help: 'Needs OpenRGB open, with its server started on the SDK Server tab.' },
+  ];
   const light = $derived.by(() => {
     const l = keylights.status;
     if (l.phase === 'on') return `Lighting up your ${l.device}.${l.rate ? ` ${l.rate} updates a second.` : ''}`;
@@ -32,6 +41,7 @@
     [['C'], 'Cut at the playhead, in Chop. Works while the song plays'],
     [['[', ']'], 'Fewer or more grid lines, in Chop'],
     [['1', '2'], 'Cut or select, in Chop'],
+    [['Ctrl', 'A'], 'Select every clip, in Chop. J joins them, Delete removes them'],
     [['Alt'], 'Hold to ignore the grid'],
     [['Shift'], 'Hold to pick several clips or keys'],
     [['Delete'], 'Remove the selected clip, or clear the key'],
@@ -78,9 +88,15 @@
       <h2>Your keyboard's lights</h2>
       {#if desktop}
         <label class="check"><input type="checkbox" checked={s.keylights} onchange={(e) => { set('keylights', e.currentTarget.checked); void keylights.apply(); }} />
-          <span>Light up my real keyboard<br /><span class="quiet">Works with the Redragon K617, and with most RGB keyboards if OpenRGB is open with its SDK server started.</span></span>
+          <span>Light up my real keyboard<br /><span class="quiet">For keyboards with a light under each key.</span></span>
         </label>
         {#if s.keylights}
+          <label>My keyboard
+            <select class="field" value={s.keyRoute} onchange={(e) => { set('keyRoute', e.currentTarget.value as KeyRoute); void keylights.apply(); }}>
+              {#each routes as k (k.id)}<option value={k.id}>{k.name}</option>{/each}
+            </select>
+          </label>
+          <p class="quiet">{routes.find((k) => k.id === s.keyRoute)?.help}</p>
           <p class="state" class:on={keylights.status.phase === 'on'} aria-live="polite">{light}</p>
           <label>Brightness of effects
             <input type="range" min="0.2" max="1" step="0.01" value={s.keyBrightness} oninput={(e) => { set('keyBrightness', e.currentTarget.valueAsNumber); keylights.rest(); }} />
@@ -131,6 +147,7 @@
   dl { display: grid; grid-template-columns: auto 1fr; gap: 9px 20px; margin: 4px 0 0; }
   dt { white-space: nowrap; }
   dd { margin: 0; }
+  select { display: block; width: 100%; margin-top: 4px; font-weight: 600; }
   .state { padding: 9px 14px; border-radius: 9px; background: var(--panel); font-weight: 600; width: 100%; }
   .state.on { background: var(--accent); color: var(--on-accent); }
   .path { -webkit-user-select: text; user-select: text; word-break: break-word; }

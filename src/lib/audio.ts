@@ -1,3 +1,4 @@
+import { Stretcher } from './stretch';
 import type { Clip, Pad, Project, TakeEvent } from './types';
 
 /** Soft ceiling: untouched up to 0.8, then rounds off instead of clipping. Adds no delay. */
@@ -161,7 +162,7 @@ class Engine {
   private master = masterChain(this.ctx, 1);
   live = new Deck(this.ctx, this.master, this.buffers);
   tape = new Deck(this.ctx, this.master, this.buffers);
-  private preview?: { src: AudioBufferSourceNode; from: number; at: number };
+  private preview?: { from: number; to: number; at: number; speed: number; stop: () => void };
 
   set volume(v: number) {
     this.master.gain.setTargetAtTime(v / 4, this.ctx.currentTime, 0.01);
@@ -181,37 +182,80 @@ class Engine {
     return this.ctx.decodeAudioData(bytes);
   }
 
-  /** Plays a source as is, for the chop page. */
-  play(source: string, from: number, to?: number, onended?: () => void) {
+  /** Plays part of a source, for the chop page. Slower speeds keep the pitch. */
+  play(source: string, from: number, to?: number, onended?: () => void, speed = 1) {
     this.stopPreview();
     const buffer = this.buffers.get(source);
     if (!buffer) return;
     this.wake();
-    const src = this.ctx.createBufferSource();
-    src.buffer = buffer;
-    src.connect(this.master);
-    const at = this.ctx.currentTime;
-    src.start(at, from, to === undefined ? undefined : Math.max(0.01, to - from));
-    const mine = { src, from, at };
-    this.preview = mine;
-    src.onended = () => {
+    const until = Math.min(buffer.duration, to ?? Infinity);
+    const at = this.ctx.currentTime + (speed === 1 ? 0 : 0.03);
+    const over = () => {
       if (this.preview !== mine) return;
       this.preview = undefined;
       onended?.();
+    };
+    const stop = speed === 1 ? this.playPlain(buffer, from, until, at, over) : this.playSlow(buffer, from, until, at, speed, over);
+    const mine = { from, to: until, at, speed, stop };
+    this.preview = mine;
+  }
+
+  private playPlain(buffer: AudioBuffer, from: number, to: number, at: number, over: () => void) {
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(this.master);
+    src.start(at, from, Math.max(0.01, to - from));
+    src.onended = over;
+    return () => src.stop();
+  }
+
+  /** Makes the slowed sound a little ahead of what is heard, piece by piece. */
+  private playSlow(buffer: AudioBuffer, from: number, to: number, at: number, speed: number, over: () => void) {
+    const { ctx } = this;
+    const stretch = new Stretcher(buffer, from, speed);
+    const end = at + Math.max(0.01, to - from) / speed;
+    const gate = ctx.createGain();
+    gate.connect(this.master);
+    gate.gain.setValueAtTime(1, Math.max(ctx.currentTime, end - 0.004));
+    gate.gain.linearRampToValueAtTime(0, end);
+    let next = at;
+    const fill = () => {
+      while (next < ctx.currentTime + 0.35 && next < end && !stretch.done) {
+        const sound = stretch.next(5);
+        const piece = ctx.createBuffer(sound.length, sound[0].length, buffer.sampleRate);
+        sound.forEach((data, c) => piece.copyToChannel(data as Float32Array<ArrayBuffer>, c));
+        const src = ctx.createBufferSource();
+        src.buffer = piece;
+        src.connect(gate);
+        src.start(next);
+        next += piece.duration;
+      }
+      if (ctx.currentTime >= end) {
+        clearInterval(timer);
+        gate.disconnect();
+        over();
+      }
+    };
+    const timer = setInterval(fill, 60);
+    fill();
+    return () => {
+      clearInterval(timer);
+      gate.disconnect();
     };
   }
 
   stopPreview() {
     const p = this.preview;
     this.preview = undefined;
-    p?.src.stop();
+    p?.stop();
   }
 
   /** Where the preview is in the file, matched to what is audible now. */
   get position(): number | undefined {
-    if (!this.preview) return;
+    const p = this.preview;
+    if (!p) return;
     const heard = this.ctx.currentTime - (this.ctx.outputLatency || this.ctx.baseLatency);
-    return this.preview.from + Math.max(0, heard - this.preview.at);
+    return Math.min(p.to, p.from + Math.max(0, heard - p.at) * p.speed);
   }
 }
 

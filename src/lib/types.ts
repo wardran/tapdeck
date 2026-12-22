@@ -69,6 +69,13 @@ export interface Take {
   events: TakeEvent[];
 }
 
+/** Where the tempo changes. */
+export interface TimingPoint {
+  /** Seconds into the song. */
+  at: number;
+  bpm: number;
+}
+
 export interface Project {
   version: 1;
   id: string;
@@ -78,6 +85,8 @@ export interface Project {
   bpm: number;
   /** Seconds into the song where bar 1 starts. */
   offset: number;
+  /** Later tempo changes, in order. */
+  changes: TimingPoint[];
   /** What keys 1 to 8 do: change chain, or play like every other key. */
   numberRow: 'chains' | 'pads';
   sources: Source[];
@@ -87,6 +96,9 @@ export interface Project {
   effects: DrawnEffect[];
   takes: Take[];
 }
+
+/** How to reach the real keyboard. */
+export type KeyRoute = 'auto' | 'redragon' | 'standard' | 'razer' | 'steelseries' | 'openrgb';
 
 export interface Settings {
   keyset: string;
@@ -99,6 +111,7 @@ export interface Settings {
   divisor: number;
   /** Copy the lights to the real keyboard. */
   keylights: boolean;
+  keyRoute: KeyRoute;
   keyBrightness: number;
   /** The even light under keys that are not playing. */
   keyBase: number;

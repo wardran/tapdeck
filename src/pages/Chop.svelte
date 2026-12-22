@@ -3,9 +3,9 @@
   import NoProject from '../components/NoProject.svelte';
   import Swatches from '../components/Swatches.svelte';
   import Waveform from '../components/Waveform.svelte';
-  import { detectTempo } from '../lib/analysis';
+  import { detectTempo, part, skipSilence } from '../lib/analysis';
   import { engine } from '../lib/audio';
-  import { DIVISORS, snap as snapTo, step } from '../lib/grid';
+  import { DIVISORS, sectionAt, sections, snap as snapTo, step, type Section, type Timing } from '../lib/grid';
   import { hex } from '../lib/palette';
   import { app } from '../lib/state.svelte';
   import { clamp, plural, time } from '../lib/util';
@@ -14,7 +14,10 @@
   let sourceId = $state<string>();
   const source = $derived(p?.sources.find((s) => s.id === sourceId) ?? p?.sources[0]);
   const clips = $derived(p?.clips.filter((c) => c.source === source?.id) ?? []);
-  const selected = $derived(clips.find((c) => c.id === app.selectedClips.at(-1)));
+  const picked = $derived(clips.filter((c) => app.selectedClips.includes(c.id)));
+  const selected = $derived(picked.length === 1 ? picked[0] : undefined);
+  /** At least two picked clips touch, so joining does something. */
+  const joinable = $derived(picked.some((c, i) => i > 0 && c.start <= picked[i - 1].end + 0.002));
   const unplaced = $derived(p?.clips.filter((c) => !app.placed.has(c.id)) ?? []);
 
   let cursor = $state(0);
@@ -26,8 +29,11 @@
   let mark = $state<number>();
   let adder = $state() as HTMLInputElement;
   let taps: number[] = [];
+  let speed = $state(1);
 
-  const beat = $derived(60 / (p?.bpm ?? 120));
+  /** The timing point in charge at the playhead. The timing tools work on it. */
+  const here = $derived(p ? sectionAt(p, cursor) : undefined);
+  const points = $derived(p ? sections(p) : []);
   const divisor = $derived(app.settings.divisor);
 
   function setDivisor(n: number) {
@@ -57,20 +63,26 @@
     } else if (source) {
       if (cursor >= source.duration - 0.05) cursor = 0;
       playing = true;
-      engine.play(source.id, cursor, undefined, () => (playing = false));
+      engine.play(source.id, cursor, undefined, () => (playing = false), speed);
     }
+  }
+
+  function setSpeed(v: number) {
+    const at = playing ? engine.position : undefined;
+    speed = v;
+    if (at !== undefined) seek(at);
   }
 
   function hear(start: number, end: number) {
     if (!source) return;
     playing = true;
     cursor = start;
-    engine.play(source.id, start, end, () => { playing = false; cursor = start; });
+    engine.play(source.id, start, end, () => { playing = false; cursor = start; }, speed);
   }
 
   function seek(t: number) {
     cursor = clamp(t, 0, source?.duration ?? 0);
-    if (playing && source) engine.play(source.id, cursor, undefined, () => (playing = false));
+    if (playing && source) engine.play(source.id, cursor, undefined, () => (playing = false), speed);
   }
 
   const near = (t: number) => (snap && p ? snapTo(p, divisor, t) : t);
@@ -91,12 +103,34 @@
 
   const cutHere = () => cutAt(near(playing ? (engine.position ?? cursor) : cursor));
 
-  /** Slides the grid under the song, in milliseconds. */
-  function nudge(ms: number) {
-    if (!p) return;
-    const bar = beat * 4;
-    p.offset = (((p.offset + ms / 1000) % bar) + bar) % bar;
-    app.commit();
+  const MS = 1000;
+  const setBpm = (s: Section, v: number) => {
+    if (Number.isFinite(v)) app.retime((t) => void (own(t, s).bpm = clamp(v, 30, 300)));
+  };
+  const setAt = (s: Section, v: number) => {
+    if (!Number.isFinite(v) || !source) return;
+    const at = clamp(v, 0, source.duration);
+    app.retime((t) => {
+      if (s.change < 0) t.offset = at;
+      else t.changes[s.change].at = Math.max(at, t.offset + 0.02);
+    });
+  };
+  /** What holds a section's tempo: the project itself, or one of its changes. */
+  const own = (t: Timing, s: Section): { bpm: number } => (s.change < 0 ? t : t.changes[s.change]);
+
+  function addPoint() {
+    if (!p || !here) return;
+    const at = playing ? (engine.position ?? cursor) : cursor;
+    if (at <= p.offset + 0.02) {
+      app.toast('Move the playhead to where the tempo changes, after bar 1.');
+      return;
+    }
+    if (points.some((s) => Math.abs(s.at - at) < 0.02)) {
+      app.toast('There is already a timing point here.');
+      return;
+    }
+    const { bpm } = here;
+    app.retime((t) => void t.changes.push({ at, bpm }));
   }
 
   function makeClip() {
@@ -107,23 +141,30 @@
 
   function tapTempo() {
     const now = performance.now();
-    if (taps.length && now - taps[taps.length - 1] > 2000) taps = [];
+    if (taps.length && now - taps[taps.length - 1] > 2500) taps = [];
     taps.push(now);
-    if (taps.length < 4 || !p) return;
-    p.bpm = clamp(Math.round((60000 * (taps.length - 1)) / (now - taps[0])), 30, 300);
+    if (taps.length < 4 || !p || !here) return;
+    // Tapping along with a slowed song still gives the real tempo.
+    const slow = playing ? speed : 1;
+    own(p, here).bpm = clamp(Math.round((60000 * (taps.length - 1)) / (now - taps[0]) / slow), 30, 300);
   }
 
   async function findBeat() {
     const a = source && (await app.analysisOf(source.id));
-    if (!a || !p) return;
-    Object.assign(p, await detectTempo(a));
-    app.commit();
-  }
-
-  function setBpm(v: number) {
-    if (!p || !Number.isFinite(v)) return;
-    p.bpm = clamp(v, 30, 300);
-    app.commit();
+    if (!a || !p || !here) return;
+    const s = here;
+    const from = s.change < 0 ? 0 : s.at;
+    const found = await detectTempo(part(a, from, Math.min(s.end, source.duration)));
+    app.retime((t) => {
+      if (s.change < 0) {
+        Object.assign(t, skipSilence(a, found));
+        return;
+      }
+      // Keep the point where it was put, moved only to the nearest bar line.
+      const bar = 240 / found.bpm;
+      const off = found.offset - Math.round(found.offset / bar) * bar;
+      Object.assign(t.changes[s.change], { bpm: found.bpm, at: s.at + off });
+    });
   }
 
   async function add(files: FileList | null) {
@@ -133,21 +174,29 @@
   }
 
   function keydown(e: KeyboardEvent) {
-    if (!source || app.busy || app.confirm || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!source || app.busy || app.confirm || e.altKey) return;
     if (e.target instanceof HTMLInputElement && e.target.type !== 'range') return;
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyA') {
+      e.preventDefault();
+      range = undefined;
+      app.selectedClips = clips.map((c) => c.id);
+      return;
+    }
+    if (e.ctrlKey || e.metaKey) return;
     if ((e.target as HTMLElement).matches?.('button:focus-visible') && (e.code === 'Space' || e.code === 'Enter')) return;
     if (e.code === 'Space') toggle();
     else if (e.code === 'KeyC') cutHere();
     else if (e.code === 'Enter' && range) makeClip();
-    else if (e.code === 'Escape') { range = undefined; mark = undefined; }
+    else if (e.code === 'Escape') { range = undefined; mark = undefined; app.selectedClips = []; }
     else if (e.code === 'Digit1') tool = 'cut';
     else if (e.code === 'Digit2') tool = 'select';
     else if (e.code === 'BracketLeft') finer(-1);
     else if (e.code === 'BracketRight') finer(1);
-    else if ((e.code === 'Delete' || e.code === 'Backspace') && app.selectedClips.length) app.deleteClips(app.selectedClips);
+    else if ((e.code === 'Delete' || e.code === 'Backspace') && picked.length) app.deleteClips(app.selectedClips);
+    else if (e.code === 'KeyJ' && joinable) app.joinClips(app.selectedClips);
     else if ((e.code === 'ArrowLeft' || e.code === 'ArrowRight') && p) {
       const by = e.code === 'ArrowLeft' ? -1 : 1;
-      seek(e.shiftKey ? cursor + by * beat * 4 : step(p, divisor, cursor, by));
+      seek(e.shiftKey ? cursor + by * (here?.beat ?? 0.5) * 4 : step(p, divisor, cursor, by));
     }
     else return;
     e.preventDefault();
@@ -179,20 +228,19 @@
         {/if}
         <input bind:this={adder} type="file" multiple hidden accept="audio/*,.mp3,.wav,.flac,.ogg,.m4a,.aac" onchange={() => { void add(adder.files); adder.value = ''; }} />
       </div>
-      <div class="row tempo">
-        <label class="row">Tempo
-          <input class="field num" type="number" min="30" max="300" step="0.01" value={p.bpm} onchange={(e) => setBpm(e.currentTarget.valueAsNumber)} />
-        </label>
-        <button class="btn small" onclick={() => setBpm(p.bpm / 2)} aria-label="Half the tempo">÷2</button>
-        <button class="btn small" onclick={() => setBpm(p.bpm * 2)} aria-label="Double the tempo">×2</button>
-        <button class="btn small" title="Click along with the song, at least four times" onclick={tapTempo} onpointerleave={() => { if (taps.length > 3) app.commit(); taps = []; }}>Tap</button>
-        <button class="btn small" onclick={findBeat}>Find the beat</button>
+      <div class="row">
+        <span class="label">Grid <kbd>[</kbd> <kbd>]</kbd></span>
+        <div class="grid" role="group" aria-label="Lines per beat">
+          {#each DIVISORS as d (d.n)}
+            <button class="btn small" aria-pressed={divisor === d.n} style:--line={d.color || 'var(--ink)'} onclick={() => setDivisor(d.n)}><i></i>1/{d.n}</button>
+          {/each}
+        </div>
       </div>
     </div>
 
     {#if source}
       <Waveform
-        source={source.id} duration={source.duration} {clips} bpm={p.bpm} offset={p.offset} {divisor} {tool} {mark}
+        source={source.id} duration={source.duration} {clips} timing={p} {divisor} {tool} {mark}
         {playing} bind:cursor bind:range snapTo={near} onseek={seek} onhear={hear} oncut={cutAt} onuncut={uncut}
       />
     {/if}
@@ -204,30 +252,47 @@
       </div>
       <button class="btn main play" onclick={toggle}>{playing ? 'Pause' : 'Play'}</button>
       <span class="num clock">{time(cursor, 2)}</span>
-      <button class="btn" onclick={cutHere}>Cut here <kbd>C</kbd></button>
-      {#if range}
-        <button class="btn" onclick={() => range && hear(range.start, range.end)}>Hear selection</button>
+      <div class="seg speed" role="group" aria-label="Speed">
+        {#each [0.25, 0.5, 0.75, 1] as v (v)}<button aria-pressed={speed === v} title="Play at {v * 100}% speed. The pitch stays the same" onclick={() => setSpeed(v)}>{v * 100}%</button>{/each}
+      </div>
+      {#if picked.length > 1}
+        <button class="btn" onclick={() => hear(picked[0].start, Math.max(...picked.map((c) => c.end)))}>Hear them</button>
+        <button class="btn bad" onclick={() => app.deleteClips(app.selectedClips)}>Delete {plural(picked.length, 'clip')}</button>
+        {#if joinable}<button class="btn" onclick={() => app.joinClips(app.selectedClips)} title="J">Join</button>{/if}
+      {:else if range}
+        <button class="btn" onclick={() => range && hear(range.start, range.end)}>Hear it</button>
         <button class="btn" onclick={makeClip}>Make a clip <kbd>Enter</kbd></button>
-        <button class="btn flat" onclick={() => (range = undefined)}>Clear selection</button>
+      {:else}
+        <button class="btn" onclick={cutHere}>Cut here <kbd>C</kbd></button>
       {/if}
       <span class="grow"></span>
       <button class="btn flat" disabled={!app.canUndo} onclick={() => app.undo()}>Undo</button>
-      <label class="row"><input type="checkbox" bind:checked={snap} /> Snap to the grid</label>
+      <label class="row"><input type="checkbox" bind:checked={snap} /> Snap</label>
     </div>
 
     <div class="lower">
-      <section class="panel">
-        <div class="row"><h2 class="grow">Grid</h2><span class="quiet small">Lines per beat <kbd>[</kbd> <kbd>]</kbd></span></div>
-        <div class="grid" role="group" aria-label="Lines per beat">
-          {#each DIVISORS as d (d.n)}
-            <button class="btn small" aria-pressed={divisor === d.n} style:--line={d.color || 'var(--ink)'} onclick={() => setDivisor(d.n)}><i></i>1/{d.n}</button>
+      <section class="panel timing">
+        <div class="row"><h2 class="grow">Timing</h2><button class="btn small" title="Starts a new tempo at the playhead" onclick={addPoint}>Add timing point</button></div>
+        <ul class="points scroll">
+          {#each points as s (s.change)}
+            <li class:here={s.change === here?.change && points.length > 1}>
+              <button class="go num" title="Go there" onclick={() => seek(s.at)}>Bar {s.first / 4 + 1}</button>
+              <label><input class="field num" type="number" min="0" step="1" aria-label="Offset of bar {s.first / 4 + 1} in milliseconds" value={Math.round(s.at * MS)} onchange={(e) => setAt(s, e.currentTarget.valueAsNumber / MS)} /> ms</label>
+              <label><input class="field num" type="number" min="30" max="300" step="0.01" aria-label="Tempo from bar {s.first / 4 + 1}" value={Math.round(s.bpm * 100) / 100} onchange={(e) => setBpm(s, e.currentTarget.valueAsNumber)} /> BPM</label>
+              {#if s.change >= 0}<button class="btn flat small bad" aria-label="Remove this timing point" title="Remove" onclick={() => app.retime((t) => void t.changes.splice(s.change, 1))}>×</button>{/if}
+            </li>
           {/each}
-        </div>
-        <div class="shift">
-          <span class="grow">Move grid, ms</span>
-          {#each [-10, -1, 1, 10] as ms (ms)}<button class="btn small num" aria-label="Move the grid {ms} milliseconds" onclick={() => nudge(ms)}>{ms > 0 ? '+' : '−'}{Math.abs(ms)}</button>{/each}
-        </div>
-        <button class="btn small" title="Lines the grid up with the playhead" onclick={() => { p.offset = cursor % (beat * 4); app.commit(); }}>Start bar 1 at the playhead</button>
+        </ul>
+        {#if here}
+          <div class="tools">
+            <button class="btn small" onclick={() => setBpm(here, here.bpm / 2)} aria-label="Half the tempo">÷2</button>
+            <button class="btn small" onclick={() => setBpm(here, here.bpm * 2)} aria-label="Double the tempo">×2</button>
+            <button class="btn small" title="Click along with the song, at least four times" onclick={tapTempo} onpointerleave={() => { if (taps.length > 3) app.retime(() => {}); taps = []; }}>Tap</button>
+            <button class="btn small" onclick={findBeat}>Find</button>
+            {#each [-10, -1, 1, 10] as ms (ms)}<button class="btn small num" aria-label="Move the grid {ms} milliseconds" title="Move the grid, in milliseconds" onclick={() => setAt(here, here.at + ms / MS)}>{ms > 0 ? '+' : '−'}{Math.abs(ms)}</button>{/each}
+          </div>
+        {/if}
+        <button class="btn small" title="Lines the grid up with the playhead" onclick={() => app.retime((t) => void (t.offset = cursor))}>Start bar 1 at the playhead</button>
       </section>
 
       <section class="panel clips">
@@ -258,7 +323,7 @@
               Now click where it should end. Every click after that makes the next clip.
             {/if}
           </p>
-          <p class="quiet">You can also press <kbd>C</kbd> along with the song while it plays. Right-click a cut to remove it, or drag it to move it.</p>
+          <p class="quiet">You can also press <kbd>C</kbd> along with the song while it plays. Right-click a cut to remove it, or drag it to move it. Drag across several clips to select them.</p>
         {/if}
       </section>
 
@@ -269,7 +334,7 @@
           <Swatches label="Clip colour" value={selected.color} onpick={(i) => { selected.color = i; app.commit(); }} />
           <div class="row">
             <button class="btn small" onclick={() => hear(selected.start, selected.end)}>Hear it</button>
-            <button class="btn small bad" onclick={() => app.deleteClips(app.selectedClips)}>Delete {app.selectedClips.length > 1 ? plural(app.selectedClips.length, 'clip') : ''}</button>
+            <button class="btn small bad" onclick={() => app.deleteClips(app.selectedClips)}>Delete</button>
           </div>
         </section>
       {/if}
@@ -281,20 +346,29 @@
   .page { height: 100%; display: flex; flex-direction: column; gap: 12px; padding: 10px 24px 22px; }
   .bar { display: flex; justify-content: space-between; gap: 20px; }
   .files { display: flex; gap: 8px; padding: 2px 2px 5px; }
-  .tempo { gap: 7px; }
-  .tempo .field { width: 88px; }
-  .transport { display: flex; align-items: center; gap: 10px; }
+  .label { font-weight: 600; white-space: nowrap; }
+  .transport { display: flex; align-items: center; gap: 8px; }
+  .speed button { padding-inline: 7px; font-size: 14px; }
   .play { min-width: 84px; }
-  .clock { width: 74px; font-size: 18px; font-weight: 700; }
+  .clock { width: 70px; font-size: 18px; font-weight: 700; }
   .lower { display: flex; gap: 14px; flex: 1; min-height: 246px; }
   .panel { background: var(--panel); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
-  .panel:first-child { width: 310px; flex: none; }
-  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px 6px; }
-  .grid .btn { padding-inline: 4px; gap: 6px; }
+  .timing { width: 336px; flex: none; gap: 10px; }
+  .points { flex: 1; min-height: 40px; margin: 0 -8px; padding: 0 2px; }
+  .points li { display: grid; grid-template-columns: 1fr auto auto 24px; align-items: center; gap: 7px; padding: 3px 4px 3px 8px; border-radius: 9px; }
+  .points .here { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+  .points label { display: flex; align-items: center; gap: 5px; font-weight: 600; font-size: 14px; }
+  .points .field { width: 76px; appearance: textfield; -moz-appearance: textfield; min-height: 32px; padding-inline: 8px; }
+  .go { border: 0; background: none; padding: 4px 0; font-weight: 650; text-align: left; white-space: nowrap; }
+  .go:hover { text-decoration: underline; }
+  .points .field::-webkit-inner-spin-button { display: none; }
+  .points .btn { padding-inline: 0; }
+  .tools { display: grid; grid-template-columns: repeat(8, auto); gap: 5px; }
+  .tools .btn { padding-inline: 5px; }
+  .grid { display: flex; gap: 5px; }
+  .grid .btn { padding-inline: 8px; gap: 6px; }
   .grid i { width: 4px; height: 15px; border-radius: 2px; background: var(--line); }
   .grid [aria-pressed='true'] i { background: currentColor; }
-  .shift { display: flex; align-items: center; gap: 5px; font-weight: 600; }
-  .shift .btn { padding-inline: 8px; }
   .small { font-size: 14px; }
   .clips { flex: 1; min-width: 0; }
   .clips ul { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; flex: 1; min-height: 0; padding: 3px; }

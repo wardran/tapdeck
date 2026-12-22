@@ -41,7 +41,7 @@ class KeyLights {
     clearInterval(this.poll);
     try {
       if (app.settings.keylights) {
-        await invoke('keylights_start');
+        await invoke('keylights_start', { route: app.settings.keyRoute });
         this.rest();
         await this.refresh();
         this.poll = setInterval(() => void this.refresh(), 1000);

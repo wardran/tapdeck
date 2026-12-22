@@ -7,7 +7,7 @@ import { clamp, uid } from './util';
 export function blankProject(name: string): Project {
   const now = Date.now();
   return {
-    version: 1, id: uid('p'), name, createdAt: now, updatedAt: now, bpm: 120, offset: 0,
+    version: 1, id: uid('p'), name, createdAt: now, updatedAt: now, bpm: 120, offset: 0, changes: [],
     numberRow: 'chains', sources: [], clips: [],
     chains: Array.from({ length: CHAINS }, () => ({})), effects: [], takes: [],
   };
@@ -82,6 +82,9 @@ export function readProject(raw: unknown): Project {
     updatedAt: num(p.updatedAt, Date.now(), 0, 1e15),
     bpm: num(p.bpm, 120, 30, 300),
     offset: num(p.offset, 0, 0, 1e5),
+    changes: list(p.changes, 500)
+      .map((c) => ({ at: num(c.at, 0, 0, 1e5), bpm: num(c.bpm, 120, 30, 300) }))
+      .sort((a, b) => a.at - b.at),
     numberRow: one(p.numberRow, ['chains', 'pads'], 'chains'),
     sources,
     clips,

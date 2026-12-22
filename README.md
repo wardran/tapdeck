@@ -26,7 +26,7 @@ The installers are not signed, so Windows and macOS warn about an unknown develo
 ## Make a cover
 
 1. **Library (F1).** Drop a song in. Tapdeck works out the tempo and where the bars start.
-2. **Chop (F2).** Press Play and check the numbered lines match the beat. If not, use ÷2, ×2 or Tap for the tempo, and Move the grid for the timing. Pick how finely to split each beat, from 1/1 to 1/16, then click the waveform to cut. Cuts snap to the lines. You can also press C along with the song. Right-click a cut to remove it, or drag it to move it. Hold Alt to ignore the grid.
+2. **Chop (F2).** Press Play and check the numbered lines match the beat. If not, set the tempo and offset under Timing, or put the playhead on the first beat and choose Start bar 1 at the playhead. If the tempo changes later in the song, add a timing point there. The speed buttons slow the song down without changing its pitch. Pick how finely to split each beat, from 1/1 to 1/16, then click the waveform to cut. Cuts snap to the lines. You can also press C along with the song. Right-click a cut to remove it, or drag it to move it. Drag across clips to select several, then delete or join them. Hold Alt to ignore the grid.
 3. **Map (F3).** Put clips on keys. Pick one and press a key, drag it over, or let Tapdeck place them all. A key can hold several clips that play in turn.
 4. **Lights (F4).** Choose an effect and colours for each key, or draw your own frame by frame.
 5. **Perform (F5).** Play. Record takes, watch them back, and save them as WAV files.
@@ -39,14 +39,21 @@ The installers are not signed, so Windows and macOS warn about an unknown develo
 
 Turn on **Light up my real keyboard** in Settings. Every light on screen then shows on the keys, about 30 times a second. Resting keys share one soft light, so colour always means something is playing.
 
-- **Redragon K617 Fizz.** Works directly over USB. Close the Redragon software first, because only one app can hold the lights. Some K617s don't offer live lighting over USB; Settings tells you if yours is one.
-- **Other RGB keyboards.** Install [OpenRGB](https://openrgb.org), check that it can light your keyboard, and start its server on the SDK Server tab.
+Pick your keyboard in the list, or leave it on Find it for me.
 
-When you turn the switch off or close Tapdeck, a K617 gets its own lighting back. If Tapdeck is ever cut off and the lights stay frozen, open and close it once, or unplug the keyboard for a moment.
+| Keyboard | What it needs |
+| --- | --- |
+| Redragon K617 Fizz, K631 Pro, KS82-B | Nothing extra. Close the Redragon software first. Some editions don't offer live lighting over USB; Settings tells you if yours is one |
+| Any keyboard that works with Windows Dynamic Lighting | Nothing extra. Uses the open USB lighting standard, so it works on Mac and Linux too |
+| Razer | Razer Synapse open, with Chroma Connect on |
+| SteelSeries | SteelSeries GG open |
+| Anything else [OpenRGB](https://openrgb.org) can light | OpenRGB open, with its server started on the SDK Server tab |
 
-The K617's protocol was worked out by owners, not published by Redragon, so this comes without any promise from them. One owner reports that live lighting can make some K617s restart. If yours drops out three times in a minute, Tapdeck switches the lights off by itself.
+When you turn the switch off or close Tapdeck, the keyboard gets its own lighting back. With OpenRGB it is left on an even light. If Tapdeck is ever cut off and a Redragon's lights stay frozen, open and close Tapdeck once, or unplug the keyboard for a moment.
 
-On Linux, your user needs permission to reach a K617. Save this line as `/etc/udev/rules.d/70-k617.rules`, then unplug the keyboard and plug it back in:
+The Redragon protocol was worked out by owners, not published by Redragon, so this comes without any promise from them. One owner reports that live lighting can make some of these keyboards restart. If yours drops out three times in a minute, Tapdeck switches the lights off by itself.
+
+On Linux, your user needs permission to reach the keyboard. Save this line as `/etc/udev/rules.d/70-k617.rules`, then unplug the keyboard and plug it back in:
 
 ```
 KERNEL=="hidraw*", ATTRS{idVendor}=="258a", ATTRS{idProduct}=="0049", TAG+="uaccess"
@@ -60,16 +67,17 @@ KERNEL=="hidraw*", ATTRS{idVendor}=="258a", ATTRS{idProduct}=="0049", TAG+="uacc
 | `src/components` | The keyboard, waveform and other shared parts |
 | `src/lib/audio.ts` | Playing clips, loops and cut groups; rendering WAV files |
 | `src/lib/analysis.ts` | Finding the tempo and bars, colouring clips by sound |
-| `src/lib/grid.ts` | The beat grid: snapping, line colours, naming clips by place |
+| `src/lib/grid.ts` | The beat grid: timing points, snapping, naming clips by place |
+| `src/lib/stretch.ts` | Slowing a song down without changing its pitch |
 | `src/lib/lights.ts` | Light effects. Add one by extending `EffectId`, `EFFECTS`, `LIFE` and `sample` |
 | `src/lib/player.svelte.ts` | Key presses, recording and playing takes |
 | `src/lib/state.svelte.ts` | The open project, undo and saving |
 | `src/lib/keylights.svelte.ts` | Turning the lights on screen into colours for real keys |
-| `src-tauri/src/keylights` | Sending them: `k617.rs` over USB, `openrgb.rs` through OpenRGB. Add a keyboard by implementing `Board` |
+| `src-tauri/src/keylights` | Sending them, one file per kind of keyboard. Add one by implementing `Board` and listing it in `finder` |
 | `src-tauri/src/lib.rs` | Reading and writing files |
 
 A `.tapdeck` file is a zip with `project.json` and the audio. It includes the song itself, so only share ones you have the right to share.
 
 ## Thanks
 
-The K617 lighting follows protocol notes from three MIT-licensed projects: [fizz-rgb-windows](https://github.com/armup31/fizz-rgb-windows), [fizz-lighting](https://github.com/irm-synth/fizz-lighting) and [redragon-k617](https://github.com/yourpwnguy/redragon-k617).
+The Redragon lighting follows protocol notes from four MIT-licensed projects: [redragon-ks82b-rgb](https://github.com/Saka-CS/redragon-ks82b-rgb), [fizz-rgb-windows](https://github.com/armup31/fizz-rgb-windows), [fizz-lighting](https://github.com/irm-synth/fizz-lighting) and [redragon-k617](https://github.com/yourpwnguy/redragon-k617).

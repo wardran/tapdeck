@@ -40,7 +40,7 @@ impl OpenRgb {
     pub fn connect(address: &str) -> Result<Self, String> {
         let address: SocketAddr = address.parse().map_err(|_| "bad address")?;
         let stream = TcpStream::connect_timeout(&address, Duration::from_millis(400)).map_err(|_| {
-            "No keyboard found yet. Plug in a Redragon K617, or open OpenRGB and start its SDK server.".to_string()
+            "OpenRGB isn't answering. Open it, then start the server on its SDK Server tab.".to_string()
         })?;
         let wait = Some(Duration::from_secs(3));
         let _ = stream.set_nodelay(true);
@@ -413,6 +413,6 @@ mod tests {
     #[test]
     fn says_what_to_do_when_openrgb_is_not_running() {
         let e = OpenRgb::connect("127.0.0.1:1").err().unwrap();
-        assert!(e.contains("SDK server"));
+        assert!(e.contains("SDK Server"));
     }
 }

@@ -18,7 +18,7 @@ use tauri::{
 };
 use tauri_plugin_dialog::DialogExt;
 
-use keylights::{KeyLights, Status};
+use keylights::{KeyLights, Route, Status};
 
 type Res<T> = Result<T, String>;
 
@@ -150,9 +150,9 @@ async fn projects_path(app: AppHandle) -> Res<String> {
 }
 
 #[tauri::command]
-async fn keylights_start(app: AppHandle, lights: State<'_, KeyLights>) -> Res<()> {
+async fn keylights_start(app: AppHandle, lights: State<'_, KeyLights>, route: Route) -> Res<()> {
     let saved = app.path().app_data_dir().map_err(err)?.join("k617-lighting.bin");
-    lights.start(keylights::find_any(saved));
+    lights.start(keylights::finder(route, saved));
     Ok(())
 }
 
@@ -177,6 +177,19 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(KeyLights::default())
+        .setup(|app| {
+            // On a small or strongly scaled screen the usual size would hang over the edge.
+            if let Some(window) = app.get_webview_window("main") {
+                if let (Ok(Some(screen)), Ok(size)) = (window.current_monitor(), window.outer_size()) {
+                    let room = screen.size();
+                    let bar = (60.0 * screen.scale_factor()) as u32;
+                    if size.width > room.width || size.height + bar > room.height {
+                        let _ = window.maximize();
+                    }
+                }
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             projects_list,
             project_save,

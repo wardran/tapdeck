@@ -218,6 +218,24 @@ export async function detectTempo({ hop, onset, lowOnset, snapOnset }: Analysis)
   return { bpm: Math.round(fine.bpm * 100) / 100, offset: bar - offset < 0.03 ? 0 : offset };
 }
 
+/** One stretch of a song, for finding its own tempo. */
+export function part(a: Analysis, from: number, to: number): Analysis {
+  const [i, j] = [Math.floor(from / a.hop), Math.ceil(to / a.hop)];
+  const cut = (v: Float32Array) => v.subarray(i, j);
+  return { hop: a.hop, onset: cut(a.onset), lowOnset: cut(a.lowOnset), snapOnset: cut(a.snapOnset), low: cut(a.low), high: cut(a.high) };
+}
+
+/** Moves bar 1 off any silence at the start, to the first bar with sound in it. */
+export function skipSilence(a: Analysis, t: Tempo): Tempo {
+  let peak = 0;
+  for (let i = 0; i < a.low.length; i++) peak = Math.max(peak, a.low[i] + a.high[i]);
+  let i = 0;
+  while (i < a.low.length && a.low[i] + a.high[i] < peak * 0.0005) i++;
+  const bar = 240 / t.bpm;
+  const bars = Math.floor((i * a.hop - t.offset) / bar + 0.15);
+  return { ...t, offset: t.offset + Math.max(0, bars) * bar };
+}
+
 function smoothed(v: Float32Array): Float32Array {
   const out = new Float32Array(v.length);
   for (let i = 2; i < v.length - 2; i++) out[i] = (v[i - 2] + 2 * v[i - 1] + 3 * v[i] + 2 * v[i + 1] + v[i + 2]) / 9;
