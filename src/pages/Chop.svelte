@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import NoProject from '../components/NoProject.svelte';
+  import Stems from '../components/Stems.svelte';
+  import Fades from '../components/Fades.svelte';
   import Swatches from '../components/Swatches.svelte';
   import Waveform from '../components/Waveform.svelte';
   import { detectTempo, part, skipSilence } from '../lib/analysis';
@@ -8,6 +10,7 @@
   import { DIVISORS, sectionAt, sections, snap as snapTo, step, type Section, type Timing } from '../lib/grid';
   import { hex } from '../lib/palette';
   import { app } from '../lib/state.svelte';
+  import type { Clip } from '../lib/types';
   import { clamp, plural, time } from '../lib/util';
 
   const p = $derived(app.project);
@@ -30,6 +33,7 @@
   let adder = $state() as HTMLInputElement;
   let taps: number[] = [];
   let speed = $state(1);
+  let stemming = $state(false);
 
   /** The timing point in charge at the playhead. The timing tools work on it. */
   const here = $derived(p ? sectionAt(p, cursor) : undefined);
@@ -73,11 +77,12 @@
     if (at !== undefined) seek(at);
   }
 
-  function hear(start: number, end: number) {
+  const hearClips = (list: Clip[]) => hear(list[0].start, Math.max(...list.map((c) => c.end)), list);
+  function hear(start: number, end: number, faded: Clip[] = []) {
     if (!source) return;
     playing = true;
     cursor = start;
-    engine.play(source.id, start, end, () => { playing = false; cursor = start; }, speed);
+    engine.play(source.id, start, end, () => { playing = false; cursor = start; }, speed, faded);
   }
 
   function seek(t: number) {
@@ -173,8 +178,23 @@
     if (id) sourceId = id;
   }
 
+  function show(id: string) {
+    engine.stopPreview();
+    playing = false;
+    if (id !== source?.id) cursor = 0;
+    sourceId = id;
+    range = undefined;
+    stemming = false;
+  }
+
+  function openStems() {
+    engine.stopPreview();
+    playing = false;
+    stemming = true;
+  }
+
   function keydown(e: KeyboardEvent) {
-    if (!source || app.busy || app.confirm || e.altKey) return;
+    if (!source || stemming || app.busy || app.confirm || e.altKey) return;
     if (e.target instanceof HTMLInputElement && e.target.type !== 'range') return;
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyA') {
       e.preventDefault();
@@ -216,32 +236,40 @@
     ondrop={(e) => { e.preventDefault(); void add(e.dataTransfer?.files ?? null); }}
   >
     <div class="bar">
-      <div class="files scroll">
-        {#each p.sources as s (s.id)}
-          <button class="btn small" aria-pressed={s.id === source?.id} onclick={() => { engine.stopPreview(); playing = false; sourceId = s.id; cursor = 0; range = undefined; }}>
-            <span class="cut" style="max-width: 180px">{s.name}</span>
-          </button>
-        {/each}
-        <button class="btn flat small" onclick={() => adder.click()}>Add audio</button>
+      <div class="row grow">
+        <div class="files scroll">
+          {#each p.sources as s (s.id)}
+            <button class="btn small" {@attach (el) => { if (s.id === source?.id) el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }} aria-pressed={s.id === source?.id} onclick={() => show(s.id)}>
+              <span class="cut" style="max-width: 180px">{s.name}</span>
+            </button>
+          {/each}
+        </div>
         {#if source && p.sources.length > 1}
-          <button class="btn flat small bad" onclick={() => app.removeSource(source.id)}>Remove this file</button>
+          <button class="btn flat small bad tight" aria-label="Remove {source.name}" title="Remove this file and its clips" onclick={() => app.removeSource(source.id)}>×</button>
+        {/if}
+        <button class="btn flat small tight" onclick={() => adder.click()}>Add audio</button>
+        {#if source && !stemming}
+          <button class="btn flat small num tight" title="Take the song apart into vocals, drums, bass and the rest" onclick={openStems}>{app.splitting?.source === source.id ? `Splitting ${Math.round(app.splitting.done * 100)}%` : 'Split into stems'}</button>
         {/if}
         <input bind:this={adder} type="file" multiple hidden accept="audio/*,.mp3,.wav,.flac,.ogg,.m4a,.aac" onchange={() => { void add(adder.files); adder.value = ''; }} />
       </div>
-      <div class="row">
+      {#if !stemming}<div class="row">
         <span class="label">Grid <kbd>[</kbd> <kbd>]</kbd></span>
         <div class="grid" role="group" aria-label="Lines per beat">
           {#each DIVISORS as d (d.n)}
             <button class="btn small" aria-pressed={divisor === d.n} style:--line={d.color || 'var(--ink)'} onclick={() => setDivisor(d.n)}><i></i>1/{d.n}</button>
           {/each}
         </div>
-      </div>
+      </div>{/if}
     </div>
 
+    {#if source && stemming}
+      {#key source.id}<Stems {source} onclose={() => (stemming = false)} onmade={show} />{/key}
+    {:else}
     {#if source}
       <Waveform
         source={source.id} duration={source.duration} {clips} timing={p} {divisor} {tool} {mark}
-        {playing} bind:cursor bind:range snapTo={near} onseek={seek} onhear={hear} oncut={cutAt} onuncut={uncut}
+        {playing} bind:cursor bind:range snapTo={near} onseek={seek} onhear={(c) => hearClips([c])} oncut={cutAt} onuncut={uncut}
       />
     {/if}
 
@@ -256,7 +284,7 @@
         {#each [0.25, 0.5, 0.75, 1] as v (v)}<button aria-pressed={speed === v} title="Play at {v * 100}% speed. The pitch stays the same" onclick={() => setSpeed(v)}>{v * 100}%</button>{/each}
       </div>
       {#if picked.length > 1}
-        <button class="btn" onclick={() => hear(picked[0].start, Math.max(...picked.map((c) => c.end)))}>Hear them</button>
+        <button class="btn" onclick={() => hearClips(picked)}>Hear them</button>
         <button class="btn bad" onclick={() => app.deleteClips(app.selectedClips)}>Delete {plural(picked.length, 'clip')}</button>
         {#if joinable}<button class="btn" onclick={() => app.joinClips(app.selectedClips)} title="J">Join</button>{/if}
       {:else if range}
@@ -310,7 +338,7 @@
               <li>
                 <button
                   class="chip" style:--c={hex(c.color)} aria-pressed={app.selectedClips.includes(c.id)}
-                  onclick={(e) => { app.selectedClips = e.shiftKey ? [...app.selectedClips, c.id] : [c.id]; hear(c.start, c.end); }}
+                  onclick={(e) => { app.selectedClips = e.shiftKey ? [...app.selectedClips, c.id] : [c.id]; hearClips([c]); }}
                 >{c.name}</button>
               </li>
             {/each}
@@ -332,20 +360,30 @@
           <input class="field name" value={selected.name} maxlength="60" aria-label="Clip name" onchange={(e) => { selected.name = e.currentTarget.value.trim() || selected.name; app.commit(); }} />
           <p class="quiet num">{time(selected.start, 2)} to {time(selected.end, 2)}, {(selected.end - selected.start).toFixed(2)} s</p>
           <Swatches label="Clip colour" value={selected.color} onpick={(i) => { selected.color = i; app.commit(); }} />
+          <Fades clips={picked} />
           <div class="row">
-            <button class="btn small" onclick={() => hear(selected.start, selected.end)}>Hear it</button>
+            <button class="btn small" onclick={() => hearClips([selected])}>Hear it</button>
             <button class="btn small bad" onclick={() => app.deleteClips(app.selectedClips)}>Delete</button>
           </div>
         </section>
+      {:else if picked.length}
+        <section class="panel one">
+          <h2>{plural(picked.length, 'clip')}</h2>
+          <Fades clips={picked} />
+          <p class="quiet">The fades go on all of them.</p>
+        </section>
       {/if}
     </div>
+    {/if}
   </div>
 {/if}
 
 <style>
   .page { height: 100%; display: flex; flex-direction: column; gap: 12px; padding: 10px 24px 22px; }
   .bar { display: flex; justify-content: space-between; gap: 20px; }
-  .files { display: flex; gap: 8px; padding: 2px 2px 5px; }
+  .bar .row { gap: 6px; }
+  .files { display: flex; gap: 8px; padding: 2px 2px 5px; min-width: 0; }
+  .files .btn, .tight { flex: none; }
   .label { font-weight: 600; white-space: nowrap; }
   .transport { display: flex; align-items: center; gap: 8px; }
   .speed button { padding-inline: 7px; font-size: 14px; }
@@ -374,7 +412,7 @@
   .clips ul { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; flex: 1; min-height: 0; padding: 3px; }
   .chip { border: 0; border-radius: 7px; padding: 5px 10px; min-width: 48px; background: var(--c); color: #0a0c26; font-weight: 650; font-size: 14px; }
   .chip[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4.5px var(--ink); }
-  .one { width: 280px; flex: none; }
+  .one { width: 280px; flex: none; gap: 9px; }
   .one .name { font-weight: 700; }
   input[type='checkbox'] { width: 17px; height: 17px; accent-color: var(--ink); }
 </style>

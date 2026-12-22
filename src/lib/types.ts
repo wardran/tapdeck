@@ -16,6 +16,9 @@ export interface Clip {
   start: number;
   end: number;
   color: number;
+  /** Seconds of fade at each end. */
+  fadeIn: number;
+  fadeOut: number;
 }
 
 /** once: plays to its end. hold: stops on release. loop: press to start, press to stop. */

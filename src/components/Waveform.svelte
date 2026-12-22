@@ -6,7 +6,7 @@
   import { hex } from '../lib/palette';
   import { app } from '../lib/state.svelte';
   import type { Clip } from '../lib/types';
-  import { clamp } from '../lib/util';
+  import { clamp, fadesOf } from '../lib/util';
 
   interface Props {
     source: string;
@@ -24,7 +24,7 @@
     range?: { start: number; end: number };
     snapTo: (t: number) => number;
     onseek: (t: number) => void;
-    onhear: (start: number, end: number) => void;
+    onhear: (clip: Clip) => void;
     oncut: (t: number) => void;
     onuncut: (t: number) => void;
   }
@@ -61,8 +61,8 @@
     });
   });
   $effect(() => {
-    void [peaks, start, span, cursor, range?.start, range?.end, box?.a, box?.b, divisor, mark, ghost, tool, app.selectedClips.length, app.settings.keyset, app.settings.room];
-    for (const c of clips) void [c.start, c.end, c.color, c.name];
+    void [peaks, start, span, cursor, range?.start, range?.end, box?.a, box?.b, divisor, mark, ghost, tool, app.selectedClips.join(), app.settings.keyset, app.settings.room];
+    for (const c of clips) void [c.start, c.end, c.color, c.name, c.fadeIn, c.fadeOut];
     void [timing.bpm, timing.offset];
     for (const c of timing.changes) void [c.at, c.bpm];
     dirty = true;
@@ -116,6 +116,19 @@
   }
 
   const TOP = 24;
+  /** How far down the fade handles sit. */
+  const GRIP = TOP + 13;
+
+  /** The two fade handles of a clip, kept off its edges so those can still be dragged. */
+  function handles(c: Clip, X: (t: number) => number) {
+    const [a, b] = [X(c.start), X(c.end)];
+    if (b - a < 46) return [];
+    const { fadeIn, fadeOut } = fadesOf(c);
+    return [
+      { side: 'fadeIn' as const, x: clamp(X(c.start + fadeIn), a + 13, b - 13) },
+      { side: 'fadeOut' as const, x: clamp(X(c.end - fadeOut), a + 13, b - 13) },
+    ];
+  }
 
   function paint() {
     const { g, w, h } = fit(canvas);
@@ -143,6 +156,25 @@
       if (on) {
         g.strokeStyle = ink;
         g.lineWidth = 2.5;
+        g.stroke();
+      }
+      // A fade takes a corner off the block.
+      const { fadeIn, fadeOut } = fadesOf(c);
+      for (const [corner, top] of [[a, X(c.start + fadeIn)], [b, X(c.end - fadeOut)]]) {
+        if (Math.abs(top - corner) < 1) continue;
+        g.fillStyle = desk;
+        g.globalAlpha = 0.72;
+        g.beginPath();
+        g.moveTo(corner, TOP);
+        g.lineTo(top, TOP);
+        g.lineTo(corner, h);
+        g.fill();
+        g.globalAlpha = 1;
+        g.strokeStyle = ink;
+        g.lineWidth = 1.5;
+        g.beginPath();
+        g.moveTo(top, TOP);
+        g.lineTo(corner, h);
         g.stroke();
       }
     }
@@ -203,6 +235,21 @@
         g.fill();
         g.fillStyle = css.getPropertyValue('--on-accent');
         g.fillText(text, x + 5, TOP + 12);
+      }
+    }
+
+    // Handles for the fades of the clips that are picked.
+    for (const c of clips) {
+      if (!app.selectedClips.includes(c.id)) continue;
+      for (const { x } of handles(c, X)) {
+        if (x < -8 || x > w + 8) continue;
+        g.beginPath();
+        g.arc(x, GRIP, 6, 0, 7);
+        g.fillStyle = desk;
+        g.fill();
+        g.strokeStyle = ink;
+        g.lineWidth = 2.5;
+        g.stroke();
       }
     }
 
@@ -296,15 +343,35 @@
     };
   }
 
+  /** The fade handle under the pointer. */
+  function grip(e: MouseEvent) {
+    const r = canvas.getBoundingClientRect();
+    const [px, py] = [e.clientX - r.left, e.clientY - r.top];
+    if (Math.abs(py - GRIP) > 10) return;
+    const X = (t: number) => ((t - start) / span) * r.width;
+    for (const clip of clips) {
+      if (!app.selectedClips.includes(clip.id)) continue;
+      // With both at the same spot, the side the pointer is on decides.
+      const near = handles(clip, X).filter((g) => Math.abs(g.x - px) < 10).sort((a, b) => Math.abs(a.x - px) - Math.abs(b.x - px))[0];
+      if (near) {
+        const { fadeIn, fadeOut } = fadesOf(clip);
+        // Where the fade is, if there is one yet, against where it was grabbed.
+        const at = near.side === 'fadeIn' ? fadeIn && X(clip.start + fadeIn) : fadeOut && X(clip.end - fadeOut);
+        return { clip, side: near.side, off: at ? px - at : 0 };
+      }
+    }
+  }
+
   const free = (e: MouseEvent, t: number) => clamp(e.altKey ? t : snapTo(t), 0, duration);
   const atMark = (t: number) => mark !== undefined && Math.abs(mark - t) < (6 / canvas.clientWidth) * span;
 
   function look(e: PointerEvent) {
     const t = at(e);
     const ruler = e.clientY - canvas.getBoundingClientRect().top <= TOP;
-    const edge = !ruler && edges(t);
-    hover = ruler ? 'pointer' : edge ? 'ew-resize' : tool === 'cut' ? 'crosshair' : 'text';
-    ghost = tool === 'cut' && !ruler && !edge ? free(e, t) : undefined;
+    const fade = grip(e);
+    const edge = !ruler && !fade && edges(t);
+    hover = ruler || fade ? 'pointer' : edge ? 'ew-resize' : tool === 'cut' ? 'crosshair' : 'text';
+    ghost = tool === 'cut' && !ruler && !edge && !fade ? free(e, t) : undefined;
   }
 
   function pointerdown(e: PointerEvent) {
@@ -313,7 +380,8 @@
     const t0 = at(e);
     const x0 = e.clientX;
     const ruler = e.clientY - canvas.getBoundingClientRect().top <= TOP;
-    const edge = ruler ? undefined : edges(t0);
+    const fade = grip(e);
+    const edge = ruler || fade ? undefined : edges(t0);
     const names = edge?.starts.map((c) => [c.id, c.start] as const) ?? [];
     const picked = [...app.selectedClips];
     let moved = false;
@@ -324,6 +392,10 @@
       const t = clamp(at(ev), 0, duration);
       if (ruler) {
         onseek(t);
+      } else if (fade) {
+        const { clip, side, off } = fade;
+        const to = t - (off / canvas.clientWidth) * span;
+        app.setFade(clips.filter((c) => app.selectedClips.includes(c.id)).map((c) => c.id), side, side === 'fadeIn' ? to - clip.start : clip.end - to);
       } else if (edge) {
         const lo = Math.max(0, ...edge.ends.map((c) => c.start + 0.02));
         const hi = Math.min(duration, ...edge.starts.map((c) => c.end - 0.02));
@@ -346,7 +418,8 @@
       canvas.removeEventListener('pointercancel', up);
       const dragged = !!box;
       box = undefined;
-      if (ruler || dragged || ev.type === 'pointercancel') return;
+      if (fade && moved) app.commit();
+      if (ruler || fade || dragged || ev.type === 'pointercancel') return;
       if (edge && (moved || tool === 'cut')) {
         if (!moved) return;
         for (const [id, from] of names) app.moved(id, from);
@@ -428,7 +501,7 @@
     onpointermove={look}
     onpointerleave={() => (ghost = undefined)}
     oncontextmenu={contextmenu}
-    ondblclick={(e) => { if (tool === 'cut') return; const t = at(e); const c = clips.find((c) => t >= c.start && t < c.end); if (c) onhear(c.start, c.end); }}
+    ondblclick={(e) => { if (tool === 'cut') return; const t = at(e); const c = clips.find((c) => t >= c.start && t < c.end); if (c) onhear(c); }}
   ></canvas>
   <div class="row under">
     <canvas bind:this={overview} class="small" onpointerdown={pan} onpointermove={pan} aria-hidden="true"></canvas>

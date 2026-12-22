@@ -48,6 +48,7 @@ export function readProject(raw: unknown): Project {
       return {
         id: c.id as string, source: c.source as string, name: str(c.name, 'Clip'),
         start, end: num(c.end, start + 0.1, start + 0.01, 1e5), color: color(c.color),
+        fadeIn: num(c.fadeIn, 0, 0, 1e5), fadeOut: num(c.fadeOut, 0, 0, 1e5),
       };
     });
   const clipIds = new Set(clips.map((c) => c.id));

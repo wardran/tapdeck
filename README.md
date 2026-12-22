@@ -26,7 +26,7 @@ The installers are not signed, so Windows and macOS warn about an unknown develo
 ## Make a cover
 
 1. **Library (F1).** Drop a song in. Tapdeck works out the tempo and where the bars start.
-2. **Chop (F2).** Press Play and check the numbered lines match the beat. If not, set the tempo and offset under Timing, or put the playhead on the first beat and choose Start bar 1 at the playhead. If the tempo changes later in the song, add a timing point there. The speed buttons slow the song down without changing its pitch. Pick how finely to split each beat, from 1/1 to 1/16, then click the waveform to cut. Cuts snap to the lines. You can also press C along with the song. Right-click a cut to remove it, or drag it to move it. Drag across clips to select several, then delete or join them. Hold Alt to ignore the grid.
+2. **Chop (F2).** Press Play and check the numbered lines match the beat. If not, set the tempo and offset under Timing, or put the playhead on the first beat and choose Start bar 1 at the playhead. If the tempo changes later in the song, add a timing point there. The speed buttons slow the song down without changing its pitch. Pick how finely to split each beat, from 1/1 to 1/16, then click the waveform to cut. Cuts snap to the lines. You can also press C along with the song. Right-click a cut to remove it, or drag it to move it. Drag across clips to select several, then delete or join them. Hold Alt to ignore the grid. Pick a clip to give it a fade in and a fade out, with the sliders or by dragging the round handles on the waveform. Split into stems takes the song apart, and any mix of the parts can become a new stem that stays lined up with the song.
 3. **Map (F3).** Put clips on keys. Pick one and press a key, drag it over, or let Tapdeck place them all. A key can hold several clips that play in turn.
 4. **Lights (F4).** Choose an effect and colours for each key, or draw your own frame by frame.
 5. **Perform (F5).** Play. Record takes, watch them back, and save them as WAV files.
@@ -68,6 +68,9 @@ KERNEL=="hidraw*", ATTRS{idVendor}=="258a", ATTRS{idProduct}=="0049", TAG+="uacc
 | `src/lib/audio.ts` | Playing clips, loops and cut groups; rendering WAV files |
 | `src/lib/analysis.ts` | Finding the tempo and bars, colouring clips by sound |
 | `src/lib/grid.ts` | The beat grid: timing points, snapping, naming clips by place |
+| `src/lib/stems/net.ts`, `net.worker.ts` | Taking a song apart with the SCNet model, on this computer |
+| `src/lib/stems/split.ts` | The quick, rougher way, without a model |
+| `public/stems/scnet.bin` | The model: SCNet's published weights as ONNX, stored in half precision |
 | `src/lib/stretch.ts` | Slowing a song down without changing its pitch |
 | `src/lib/lights.ts` | Light effects. Add one by extending `EffectId`, `EFFECTS`, `LIFE` and `sample` |
 | `src/lib/player.svelte.ts` | Key presses, recording and playing takes |
@@ -81,3 +84,5 @@ A `.tapdeck` file is a zip with `project.json` and the audio. It includes the so
 ## Thanks
 
 The Redragon lighting follows protocol notes from four MIT-licensed projects: [redragon-ks82b-rgb](https://github.com/Saka-CS/redragon-ks82b-rgb), [fizz-rgb-windows](https://github.com/armup31/fizz-rgb-windows), [fizz-lighting](https://github.com/irm-synth/fizz-lighting) and [redragon-k617](https://github.com/yourpwnguy/redragon-k617).
+
+Stems are separated by [SCNet](https://github.com/starrytong/SCNet) (MIT, code and weights), from the weights published in [Music-Source-Separation-Training](https://github.com/ZFTurbo/Music-Source-Separation-Training) (MIT) and converted with a script from [@audio/neural-separate](https://github.com/audiojs/neural) (MIT). It runs on [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT).

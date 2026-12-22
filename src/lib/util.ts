@@ -3,6 +3,13 @@ export const uid = (prefix: string) =>
 
 export const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
+/** The fades a clip really has: they never overlap, however short it was cut. */
+export function fadesOf(c: { start: number; end: number; fadeIn: number; fadeOut: number }) {
+  const length = c.end - c.start;
+  const fadeIn = clamp(c.fadeIn, 0, length);
+  return { fadeIn, fadeOut: clamp(c.fadeOut, 0, length - fadeIn) };
+}
+
 export function time(sec: number, decimals = 0): string {
   const s = Math.max(0, sec);
   const m = Math.floor(s / 60);

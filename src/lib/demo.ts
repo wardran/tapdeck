@@ -214,9 +214,9 @@ export async function makeDemo(): Promise<{ project: Project; song: Part; drums:
   const sound = await analyse(songAudio);
   const colors: number[] = [];
   for (const s of spans) colors.push(colorOf(sound, s.start, s.end, colors.at(-1)));
-  const beats: Clip[] = spans.map((s, i) => ({ id: uid('c'), source: song[0].id, color: colors[i], ...s }));
+  const beats: Clip[] = spans.map((s, i) => ({ id: uid('c'), source: song[0].id, color: colors[i], fadeIn: 0, fadeOut: 0, ...s }));
   const hits: Clip[] = [['Kick', 0, 0.45, 0], ['Snare', 0.5, 0.75, 2], ['Hat', 1, 1.15, 7], ['Crash', 1.5, 3.4, 12]]
-    .map(([name, start, end, color]) => ({ id: uid('c'), source: drums[0].id, name, start, end, color }) as Clip);
+    .map(([name, start, end, color]) => ({ id: uid('c'), source: drums[0].id, name, start, end, color, fadeIn: 0, fadeOut: 0 }) as Clip);
   p.clips = [...beats, ...hits];
   p.effects = [curtain()];
 

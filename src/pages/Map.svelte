@@ -19,7 +19,7 @@
   const shown = $derived(show === 'free' ? unplaced : (p?.clips ?? []));
   const armed = $derived(app.selectedClips.map((id) => app.clipById.get(id)).filter((c): c is Clip => !!c));
   const legend = (code: string) => app.legends[code] ?? KEYS.find((k) => k.code === code)?.label ?? '';
-  const hear = (c: Clip) => engine.play(c.source, c.start, c.end);
+  const hear = (c: Clip) => engine.play(c.source, c.start, c.end, undefined, 1, [c]);
 
   const modes = [
     { id: 'once', name: 'Play through', help: 'Plays to the end of the clip.' },

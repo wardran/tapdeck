@@ -1,12 +1,13 @@
 import { analyse, colorOf, detectTempo, makePeaks, skipSilence, type Analysis, type Peaks } from './analysis';
-import { engine } from './audio';
+import { encodeWav, engine } from './audio';
 import { pack, unpack } from './bundle';
 import { placeName, type Timing } from './grid';
 import { CHAINS, fillOrder } from './keys';
 import { blankProject, newPad, readProject } from './project';
+import { splitQuick, splitWithModel, type Progress, type Stems } from './stems';
 import { store } from './storage';
 import type { Clip, Pad, PageId, Project, Settings, Source } from './types';
-import { baseName, plural, uid } from './util';
+import { baseName, breathe, plural, uid } from './util';
 
 const SETTINGS_KEY = 'tapdeck.settings';
 const defaults: Settings = {
@@ -68,6 +69,10 @@ class App {
 
   analyses = new Map<string, Analysis>();
   peaks = new Map<string, Peaks>();
+  /** Songs already taken apart, kept until the project closes. */
+  stems = new Map<string, { parts: Stems; quick: boolean }>();
+  splitting = $state<{ source: string; quick: boolean } & Progress>();
+  private stopper?: AbortController;
 
   private past: string[] = [];
   private future: string[] = [];
@@ -225,6 +230,8 @@ class App {
     engine.live.reset();
     engine.tape.reset();
     engine.buffers.clear();
+    this.stopSplit();
+    this.stems.clear();
     this.analyses.clear();
     this.peaks.clear();
   }
@@ -392,7 +399,7 @@ class App {
         added.push(source);
         if (buffer.duration <= 20) {
           this.project!.clips.push({
-            id: uid('c'), source: source.id, name: source.name, start: 0, end: buffer.duration, color: 12,
+            id: uid('c'), source: source.id, name: source.name, start: 0, end: buffer.duration, color: 12, fadeIn: 0, fadeOut: 0,
           });
         }
       }
@@ -403,9 +410,69 @@ class App {
 
   removeSource(id: string) {
     const p = this.project!;
+    if (this.splitting?.source === id) this.stopSplit();
+    this.stems.delete(id);
     this.dropClips(p.clips.filter((c) => c.source === id).map((c) => c.id));
     p.sources = p.sources.filter((s) => s.id !== id);
     this.commit();
+  }
+
+  /** Takes a song apart. It carries on while the user does other things. */
+  async split(source: string, quick: boolean) {
+    const buffer = engine.buffers.get(source);
+    if (!buffer) return;
+    this.stopSplit();
+    const stopper = (this.stopper = new AbortController());
+    this.splitting = { source, quick, done: 0 };
+    try {
+      const show = (p: Progress) => {
+        if (this.stopper === stopper) this.splitting = { source, quick, ...p };
+      };
+      const roughly = () => splitQuick(buffer, stopper.signal, (done) => show({ done }));
+      const parts = await (quick ? roughly() : splitWithModel(buffer, stopper.signal, show).catch((e) => {
+        if (stopper.signal.aborted) throw e;
+        console.warn(e);
+        quick = true;
+        this.toast('The full splitter could not run here, so this is the quick one.', true);
+        return roughly();
+      }));
+      // Each song's parts take a lot of memory, so only the latest is kept.
+      this.stems.clear();
+      this.stems.set(source, { parts, quick });
+      return this.stems.get(source);
+    } catch (e) {
+      if (!stopper.signal.aborted) this.toast(message(e), true);
+    } finally {
+      if (this.stopper === stopper) this.splitting = undefined;
+    }
+  }
+
+  stopSplit() {
+    this.stopper?.abort();
+    this.stopper = undefined;
+    this.splitting = undefined;
+  }
+
+  /** Adds finished stems to the project, lined up with the song they came from. */
+  addStems(from: string, made: { name: string; make: () => AudioBuffer }[], copyCuts: boolean) {
+    return this.work(made.length > 1 ? 'Making the stems' : 'Making the stem', async () => {
+      const p = this.project!;
+      const cuts = copyCuts ? p.clips.filter((c) => c.source === from).map((c) => ({ ...c })) : [];
+      let last: string | undefined;
+      for (const { name, make } of made) {
+        await breathe();
+        const buffer = make();
+        const source = await this.addSource(`${name}.wav`, encodeWav(buffer), buffer);
+        last = source.id;
+        if (cuts.length) await this.analysisOf(last);
+        for (const c of cuts) {
+          p.clips.push({ ...c, id: uid('c'), source: last, color: colorOf(this.analyses.get(last), c.start, c.end, p.clips.at(-1)?.color) });
+        }
+      }
+      this.sortClips();
+      this.commit();
+      return last;
+    });
   }
 
   async analysisOf(source: string): Promise<Analysis | undefined> {
@@ -452,11 +519,11 @@ class App {
     const before = p.clips.filter((c) => c.source === source && c.start < start).at(-1);
     const clip: Clip = {
       id: uid('c'), source, start, end, name: placeName(p, start),
-      color: colorOf(this.analyses.get(source), start, end, before?.color),
+      color: colorOf(this.analyses.get(source), start, end, before?.color), fadeIn: 0, fadeOut: 0,
     };
     p.clips.push(clip);
     this.sortClips();
-    return clip;
+    return p.clips.find((c) => c.id === clip.id)!;
   }
 
   addClip(source: string, start: number, end: number): Clip {
@@ -482,7 +549,9 @@ class App {
     if (inside) {
       const { end } = inside;
       inside.end = t;
-      this.newClip(source, t, end);
+      // Each half keeps the fade at its own outer end.
+      this.newClip(source, t, end).fadeOut = inside.fadeOut;
+      inside.fadeOut = 0;
       this.commit();
       return mark;
     }
@@ -504,6 +573,7 @@ class App {
     const after = p.clips.find((c) => c.source === source && near(c.start));
     if (before && after) {
       before.end = after.end;
+      before.fadeOut = after.fadeOut;
       this.dropClips([after.id]);
     } else if (before ?? after) {
       this.dropClips([(before ?? after)!.id]);
@@ -519,6 +589,7 @@ class App {
     let keep = all[0];
     for (const c of all.slice(1)) {
       if (c.source === keep.source && c.start <= keep.end + 0.002) {
+        if (c.end >= keep.end) keep.fadeOut = c.fadeOut;
         keep.end = Math.max(keep.end, c.end);
         gone.push(c.id);
       } else {
@@ -528,6 +599,18 @@ class App {
     if (!gone.length) return;
     this.dropClips(gone);
     this.commit();
+  }
+
+  /** Sets a fade on several clips. The fade at the other end gives way. Commit when done. */
+  setFade(ids: string[], side: 'fadeIn' | 'fadeOut', seconds: number) {
+    if (!Number.isFinite(seconds)) return;
+    const other = side === 'fadeIn' ? 'fadeOut' : 'fadeIn';
+    for (const c of this.project!.clips) {
+      if (!ids.includes(c.id)) continue;
+      const length = c.end - c.start;
+      c[side] = Math.min(length, Math.max(0, seconds));
+      c[other] = Math.min(c[other], length - c[side]);
+    }
   }
 
   /** Changes the timing. Clips still named after their place get their new name. */

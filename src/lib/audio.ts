@@ -1,5 +1,6 @@
 import { Stretcher } from './stretch';
 import type { Clip, Pad, Project, TakeEvent } from './types';
+import { fadesOf } from './util';
 
 /** Soft ceiling: untouched up to 0.8, then rounds off instead of clipping. Adds no delay. */
 function ceilingCurve(): Float32Array<ArrayBuffer> {
@@ -27,7 +28,10 @@ interface Voice {
   code: string;
   cut: number;
   loop: boolean;
-  stop(at: number): void;
+  /** Fading out after a release. */
+  ending: boolean;
+  /** Quick by default. `gently` takes the clip's own fade out. */
+  stop(at: number, gently?: boolean): void;
 }
 
 /** Overlap between neighbouring clips, so cutting a song up leaves no gaps or clicks. */
@@ -72,9 +76,9 @@ export class Deck {
     if (!pad?.clips.length) return;
 
     if (pad.mode === 'loop') {
-      const ringing = [...this.voices].find((v) => v.loop && v.code === code);
+      const ringing = [...this.voices].find((v) => v.loop && !v.ending && v.code === code);
       if (ringing) {
-        ringing.stop(at);
+        ringing.stop(at, true);
         return;
       }
     }
@@ -93,7 +97,7 @@ export class Deck {
   }
 
   release(code: string, at = 0) {
-    this.held.get(code)?.stop(at);
+    this.held.get(code)?.stop(at, true);
     this.held.delete(code);
   }
 
@@ -117,33 +121,43 @@ export class Deck {
 
     const loop = pad.mode === 'loop';
     shape.gain.setValueAtTime(0, t);
-    shape.gain.linearRampToValueAtTime(pad.gain, t + 0.002);
+    const { fadeIn, fadeOut } = fadesOf(clip);
+    shape.gain.linearRampToValueAtTime(pad.gain, t + Math.max(0.002, fadeIn));
     if (loop) {
       src.loop = true;
       src.loopStart = clip.start;
       src.loopEnd = clip.end;
       src.start(t, clip.start);
     } else {
-      shape.gain.setValueAtTime(pad.gain, t + Math.max(0.002, length));
-      shape.gain.linearRampToValueAtTime(0, t + Math.max(0.002, length) + TAIL);
+      shape.gain.setValueAtTime(pad.gain, t + Math.max(0.002, fadeIn, length - fadeOut));
+      shape.gain.linearRampToValueAtTime(0, t + Math.max(0.002, length) + (fadeOut ? 0 : TAIL));
       src.start(t, clip.start, length + TAIL);
     }
 
+    let easing: { from: number; over: number } | undefined;
     const voice: Voice = {
       code,
       cut: pad.cut,
       loop,
-      stop: (when) => {
+      ending: false,
+      stop: (when, gently) => {
         const s = Math.max(when, ctx.currentTime);
+        // It may already be fading. Go on from the level it has reached.
+        const level = easing ? Math.max(0, 1 - (s - easing.from) / easing.over) : 1;
+        const over = gently ? Math.max(TAIL, fadeOut) : TAIL;
         gate.gain.cancelScheduledValues(s);
-        gate.gain.setValueAtTime(1, s);
-        gate.gain.linearRampToValueAtTime(0, s + TAIL);
+        if (easing) gate.gain.linearRampToValueAtTime(level, s);
+        else gate.gain.setValueAtTime(1, s);
+        gate.gain.linearRampToValueAtTime(0, s + over);
         try {
-          src.stop(s + TAIL + 0.002);
+          src.stop(s + over + 0.002);
         } catch {
           /* already ended */
         }
-        this.voices.delete(voice);
+        voice.ending = true;
+        easing = { from: s, over };
+        // Kept while it fades out, so another pad can still cut it off.
+        if (over === TAIL) this.voices.delete(voice);
       },
     };
     src.onended = () => {
@@ -163,6 +177,7 @@ class Engine {
   live = new Deck(this.ctx, this.master, this.buffers);
   tape = new Deck(this.ctx, this.master, this.buffers);
   private preview?: { from: number; to: number; at: number; speed: number; stop: () => void };
+  private faders: GainNode[] = [];
 
   set volume(v: number) {
     this.master.gain.setTargetAtTime(v / 4, this.ctx.currentTime, 0.01);
@@ -182,8 +197,8 @@ class Engine {
     return this.ctx.decodeAudioData(bytes);
   }
 
-  /** Plays part of a source, for the chop page. Slower speeds keep the pitch. */
-  play(source: string, from: number, to?: number, onended?: () => void, speed = 1) {
+  /** Plays part of a source, for the chop page. Slower speeds keep the pitch. Clips given along are heard with their fades. */
+  play(source: string, from: number, to?: number, onended?: () => void, speed = 1, clips: Clip[] = []) {
     this.stopPreview();
     const buffer = this.buffers.get(source);
     if (!buffer) return;
@@ -195,27 +210,73 @@ class Engine {
       this.preview = undefined;
       onended?.();
     };
-    const stop = speed === 1 ? this.playPlain(buffer, from, until, at, over) : this.playSlow(buffer, from, until, at, speed, over);
+    const out = this.ctx.createGain();
+    out.connect(this.master);
+    const T = (t: number) => at + Math.max(0, t - from) / speed;
+    for (const c of clips) {
+      const { fadeIn, fadeOut } = fadesOf(c);
+      out.gain.setValueAtTime(fadeIn ? 0 : 1, T(c.start));
+      if (fadeIn) out.gain.linearRampToValueAtTime(1, T(c.start + fadeIn));
+      if (fadeOut) {
+        out.gain.setValueAtTime(1, T(c.end - fadeOut));
+        out.gain.linearRampToValueAtTime(0, T(c.end));
+      }
+    }
+    const stop = speed === 1 ? this.playPlain(out, buffer, from, until, at, over) : this.playSlow(out, buffer, from, until, at, speed, over);
     const mine = { from, to: until, at, speed, stop };
     this.preview = mine;
   }
 
-  private playPlain(buffer: AudioBuffer, from: number, to: number, at: number, over: () => void) {
+  /** Plays several sounds of the same length as one, each with its own level. */
+  playTogether(buffers: AudioBuffer[], levels: number[], from: number, onended?: () => void) {
+    this.stopPreview();
+    this.wake();
+    const at = this.ctx.currentTime + 0.03;
+    const to = buffers[0].duration;
+    this.faders = levels.map((v) => {
+      const g = this.ctx.createGain();
+      g.gain.value = v;
+      g.connect(this.master);
+      return g;
+    });
+    const srcs = buffers.map((buffer, i) => {
+      const src = this.ctx.createBufferSource();
+      src.buffer = buffer;
+      src.connect(this.faders[i]);
+      src.start(at, from);
+      return src;
+    });
+    const stop = () => srcs.forEach((s) => s.stop());
+    const mine = { from, to, at, speed: 1, stop };
+    this.preview = mine;
+    srcs[0].onended = () => {
+      if (this.preview !== mine) return;
+      this.preview = undefined;
+      onended?.();
+    };
+  }
+
+  /** Changes the levels while they play. */
+  fade(levels: number[]) {
+    this.faders.forEach((g, i) => g.gain.setTargetAtTime(levels[i], this.ctx.currentTime, 0.015));
+  }
+
+  private playPlain(out: AudioNode, buffer: AudioBuffer, from: number, to: number, at: number, over: () => void) {
     const src = this.ctx.createBufferSource();
     src.buffer = buffer;
-    src.connect(this.master);
+    src.connect(out);
     src.start(at, from, Math.max(0.01, to - from));
     src.onended = over;
     return () => src.stop();
   }
 
   /** Makes the slowed sound a little ahead of what is heard, piece by piece. */
-  private playSlow(buffer: AudioBuffer, from: number, to: number, at: number, speed: number, over: () => void) {
+  private playSlow(out: AudioNode, buffer: AudioBuffer, from: number, to: number, at: number, speed: number, over: () => void) {
     const { ctx } = this;
     const stretch = new Stretcher(buffer, from, speed);
     const end = at + Math.max(0.01, to - from) / speed;
     const gate = ctx.createGain();
-    gate.connect(this.master);
+    gate.connect(out);
     gate.gain.setValueAtTime(1, Math.max(ctx.currentTime, end - 0.004));
     gate.gain.linearRampToValueAtTime(0, end);
     let next = at;
