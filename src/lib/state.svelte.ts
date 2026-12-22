@@ -1,0 +1,567 @@
+import { analyse, colorClips, detectTempo, makePeaks, type Analysis, type Peaks } from './analysis';
+import { engine } from './audio';
+import { pack, unpack } from './bundle';
+import { CHAINS, fillOrder } from './keys';
+import { blankProject, newPad, readProject } from './project';
+import { store } from './storage';
+import type { Clip, Pad, PageId, Project, Settings, Source } from './types';
+import { baseName, plural, uid } from './util';
+
+const SETTINGS_KEY = 'tapdeck.settings';
+const defaults: Settings = {
+  keyset: 'harbour', room: 'auto', volume: 0.9, legends: 'letters', glow: 0.8, keylights: false, keyBrightness: 1, keyBase: 0.22,
+  soft: typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches,
+};
+
+function readSettings(): Settings {
+  try {
+    return { ...defaults, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') };
+  } catch {
+    return defaults;
+  }
+}
+
+function readLegends(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem('tapdeck.legends') ?? '{}');
+  } catch {
+    return {};
+  }
+}
+
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+interface Toast {
+  id: number;
+  text: string;
+  bad: boolean;
+}
+
+interface Confirm {
+  title: string;
+  body: string;
+  action: string;
+  run: () => void;
+}
+
+class App {
+  page = $state<PageId>('library');
+  projects = $state<Project[]>([]);
+  ready = $state(false);
+  project = $state<Project>();
+  chain = $state(0);
+  selectedKey = $state<string>();
+  selectedClips = $state<string[]>([]);
+  settings = $state<Settings>(readSettings());
+  /** What the user's own layout prints on each key, learned as they type. */
+  legends = $state<Record<string, string>>(readLegends());
+  busy = $state<string>();
+  toasts = $state<Toast[]>([]);
+  confirm = $state<Confirm>();
+  saving = $state<'saved' | 'saving' | 'failed'>('saved');
+  /** Changes when decoded audio changes, so views can redraw. */
+  audioVersion = $state(0);
+
+  /** Set by a page that wants first say on key presses. Returns true if it used the press. */
+  keyTap: ((code: string, shift: boolean) => boolean) | undefined;
+
+  analyses = new Map<string, Analysis>();
+  peaks = new Map<string, Peaks>();
+
+  private past: string[] = [];
+  private future: string[] = [];
+  private present = '';
+  canUndo = $state(false);
+  canRedo = $state(false);
+  private timer?: ReturnType<typeof setTimeout>;
+  private writing: Promise<void> = Promise.resolve();
+
+  clipById = $derived(new Map((this.project?.clips ?? []).map((c) => [c.id, c])));
+  /** Clip id to the first place it sits on the keyboard. */
+  placed = $derived.by(() => {
+    const out = new Map<string, { chain: number; code: string }>();
+    this.project?.chains.forEach((pads, chain) => {
+      for (const code in pads) for (const id of pads[code].clips) if (!out.has(id)) out.set(id, { chain, code });
+    });
+    return out;
+  });
+
+  async start() {
+    try {
+      const raw = await store.list();
+      this.projects = raw
+        .flatMap((r) => {
+          try {
+            return [readProject(r)];
+          } catch {
+            return [];
+          }
+        })
+        .sort((a, b) => b.updatedAt - a.updatedAt);
+    } catch (e) {
+      this.toast(`Your projects could not be read: ${message(e)}`, true);
+    }
+    this.ready = true;
+  }
+
+  toast(text: string, bad = false) {
+    const id = Date.now() + Math.random();
+    this.toasts.push({ id, text, bad });
+    setTimeout(() => (this.toasts = this.toasts.filter((t) => t.id !== id)), bad ? 7000 : 3200);
+  }
+
+  ask(confirm: Confirm) {
+    this.confirm = confirm;
+  }
+
+  saveSettings() {
+    engine.volume = this.settings.volume;
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings));
+    } catch {
+      /* private window */
+    }
+  }
+
+  learnLegend(code: string, key: string) {
+    if (key.length !== 1 || key === ' ') return;
+    const label = key.toUpperCase();
+    if (this.legends[code] === label) return;
+    this.legends[code] = label;
+    try {
+      localStorage.setItem('tapdeck.legends', JSON.stringify(this.legends));
+    } catch {
+      /* private window */
+    }
+  }
+
+  // Undo and saving
+
+  /** Call after every change to the project. */
+  commit() {
+    const p = this.project;
+    if (!p) return;
+    p.updatedAt = Date.now();
+    const next = JSON.stringify(p);
+    if (this.present) this.past.push(this.present);
+    if (this.past.length > 80) this.past.shift();
+    this.present = next;
+    this.future = [];
+    this.flags();
+    this.queueSave();
+  }
+
+  undo() {
+    this.travel(this.past, this.future);
+  }
+
+  redo() {
+    this.travel(this.future, this.past);
+  }
+
+  private travel(from: string[], to: string[]) {
+    const json = from.pop();
+    if (!json) return;
+    to.push(this.present);
+    this.present = json;
+    this.project = JSON.parse(json) as Project;
+    this.selectedClips = this.selectedClips.filter((id) => this.clipById.has(id));
+    this.flags();
+    this.queueSave();
+  }
+
+  private flags() {
+    this.canUndo = this.past.length > 0;
+    this.canRedo = this.future.length > 0;
+  }
+
+  private queueSave() {
+    this.saving = 'saving';
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => void this.flush(), 500);
+  }
+
+  /** Writes any unsaved change now. */
+  flush(): Promise<void> {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    const p = this.project;
+    if (!p || this.saving === 'saved') return this.writing;
+    const json = this.present;
+    const copy = $state.snapshot(p) as Project;
+    const at = this.projects.findIndex((x) => x.id === p.id);
+    if (at >= 0) this.projects.splice(at, 1);
+    this.projects.unshift(copy);
+    this.writing = this.writing.then(async () => {
+      try {
+        await store.save(copy, json);
+        if (this.present === json) this.saving = 'saved';
+      } catch (e) {
+        this.saving = 'failed';
+        this.toast(`"${copy.name}" could not be saved: ${message(e)}`, true);
+      }
+    });
+    return this.writing;
+  }
+
+  // Projects
+
+  private adopt(project: Project) {
+    this.project = project;
+    this.present = JSON.stringify(project);
+    this.past = [];
+    this.future = [];
+    this.flags();
+    this.chain = 0;
+    this.selectedKey = undefined;
+    this.selectedClips = [];
+    engine.live.reset();
+  }
+
+  private async close() {
+    await this.flush();
+    engine.stopPreview();
+    engine.live.reset();
+    engine.tape.reset();
+    engine.buffers.clear();
+    this.analyses.clear();
+    this.peaks.clear();
+  }
+
+  private async work<T>(label: string, fn: () => Promise<T>): Promise<T | undefined> {
+    if (this.busy) return;
+    this.busy = label;
+    try {
+      return await fn();
+    } catch (e) {
+      this.toast(message(e), true);
+    } finally {
+      this.busy = undefined;
+    }
+  }
+
+  open(id: string, page: PageId = 'perform') {
+    return this.work('Opening', async () => {
+      const saved = this.projects.find((p) => p.id === id);
+      if (!saved) return;
+      if (this.project?.id !== id) {
+        await this.close();
+        const project = $state.snapshot(saved) as Project;
+        this.adopt(project);
+        for (const s of project.sources) {
+          try {
+            engine.buffers.set(s.id, await engine.decode(await store.readAudio(id, s.file)));
+          } catch {
+            this.toast(`"${s.name}" could not be loaded, so its clips will be silent.`, true);
+          }
+        }
+        this.audioVersion++;
+      }
+      this.page = page;
+    });
+  }
+
+  /** Starts a project around a song, already cut and laid out so it plays at once. */
+  createFromSong(file: File) {
+    return this.work('Reading the song', async () => {
+      const bytes = await file.arrayBuffer();
+      const buffer = await this.decodeFile(file.name, bytes.slice(0));
+      await this.close();
+      const project = blankProject(baseName(file.name).slice(0, 80) || 'Untitled');
+      this.adopt(project);
+      const source = await this.addSource(file.name, new Uint8Array(bytes), buffer);
+      this.busy = 'Finding the beat';
+      const analysis = await this.analysisOf(source.id);
+      const p = this.project!;
+      if (analysis) Object.assign(p, await detectTempo(analysis));
+      this.commit();
+      await this.flush();
+      this.past = [];
+      this.flags();
+      this.page = 'chop';
+    });
+  }
+
+  createDemo() {
+    return this.work('Making the demo song', async () => {
+      const { makeDemo } = await import('./demo');
+      await this.close();
+      const { project, song, drums } = await makeDemo();
+      for (const [source, buffer, wav] of [song, drums]) {
+        await store.writeAudio(project.id, source.file, wav);
+        engine.buffers.set(source.id, buffer);
+      }
+      this.adopt(project);
+      this.audioVersion++;
+      this.saving = 'saving';
+      await this.flush();
+      this.page = 'perform';
+    });
+  }
+
+  importBundle(file: File) {
+    return this.work('Importing', async () => {
+      const project = await unpack(new Uint8Array(await file.arrayBuffer()));
+      this.projects.unshift(project);
+      this.toast(`Imported "${project.name}"`);
+    });
+  }
+
+  exportBundle(id: string) {
+    return this.work('Exporting', async () => {
+      await this.flush();
+      const p = this.projects.find((x) => x.id === id);
+      if (!p) return;
+      const bytes = await pack($state.snapshot(p) as Project);
+      if (await store.exportFile(`${fileSafe(p.name)}.tapdeck`, 'Tapdeck project', bytes)) this.toast(`Exported "${p.name}"`);
+    });
+  }
+
+  duplicate(id: string) {
+    return this.work('Copying', async () => {
+      await this.flush();
+      const p = this.projects.find((x) => x.id === id);
+      if (!p) return;
+      const copy = await unpack(await pack($state.snapshot(p) as Project));
+      copy.name = `${p.name} copy`.slice(0, 120);
+      await store.save(copy, JSON.stringify(copy));
+      this.projects.unshift(copy);
+    });
+  }
+
+  rename(id: string, name: string) {
+    const clean = name.trim().slice(0, 80);
+    const p = this.projects.find((x) => x.id === id);
+    if (!p || !clean || clean === p.name) return;
+    if (this.project?.id === id) {
+      this.project.name = clean;
+      this.commit();
+      p.name = clean;
+    } else {
+      p.name = clean;
+      const copy = $state.snapshot(p) as Project;
+      store.save(copy, JSON.stringify(copy)).catch((e) => this.toast(message(e), true));
+    }
+  }
+
+  remove(id: string) {
+    return this.work('Deleting', async () => {
+      if (this.project?.id === id) {
+        // Drop the pending save first, or it would bring the project back.
+        clearTimeout(this.timer);
+        this.saving = 'saved';
+        await this.close();
+        this.project = undefined;
+        this.present = '';
+      }
+      await store.remove(id);
+      this.projects = this.projects.filter((p) => p.id !== id);
+    });
+  }
+
+  // Audio
+
+  private async decodeFile(name: string, bytes: ArrayBuffer) {
+    try {
+      return await engine.decode(bytes);
+    } catch {
+      throw new Error(`"${name}" could not be read. Try an MP3, WAV, FLAC, OGG or M4A file.`);
+    }
+  }
+
+  private async addSource(name: string, bytes: Uint8Array<ArrayBuffer>, buffer: AudioBuffer): Promise<Source> {
+    const ext = /\.([A-Za-z0-9]{1,5})$/.exec(name)?.[1].toLowerCase() ?? 'audio';
+    const id = uid('s');
+    const source: Source = { id, name: baseName(name).slice(0, 80) || 'Audio', file: `${id}.${ext}`, duration: buffer.duration };
+    await store.writeAudio(this.project!.id, source.file, bytes);
+    engine.buffers.set(id, buffer);
+    this.project!.sources.push(source);
+    this.audioVersion++;
+    return source;
+  }
+
+  /** Adds more files. Short ones become one clip each, ready to map. */
+  addFiles(files: File[]) {
+    return this.work('Adding audio', async () => {
+      const added: Source[] = [];
+      for (const file of files) {
+        const bytes = await file.arrayBuffer();
+        const buffer = await this.decodeFile(file.name, bytes.slice(0));
+        const source = await this.addSource(file.name, new Uint8Array(bytes), buffer);
+        added.push(source);
+        if (buffer.duration <= 20) {
+          this.project!.clips.push({
+            id: uid('c'), source: source.id, name: source.name, start: 0, end: buffer.duration, color: 12,
+          });
+        }
+      }
+      this.commit();
+      return added.at(-1)?.id;
+    });
+  }
+
+  removeSource(id: string) {
+    const p = this.project!;
+    this.dropClips(p.clips.filter((c) => c.source === id).map((c) => c.id));
+    p.sources = p.sources.filter((s) => s.id !== id);
+    this.commit();
+  }
+
+  async analysisOf(source: string): Promise<Analysis | undefined> {
+    const buffer = engine.buffers.get(source);
+    if (!buffer) return;
+    let a = this.analyses.get(source);
+    if (!a) this.analyses.set(source, (a = await analyse(buffer)));
+    return a;
+  }
+
+  async peaksOf(source: string): Promise<Peaks | undefined> {
+    const buffer = engine.buffers.get(source);
+    if (!buffer) return;
+    let p = this.peaks.get(source);
+    if (!p) this.peaks.set(source, (p = await makePeaks(buffer)));
+    return p;
+  }
+
+  // Clips
+
+  private dropClips(ids: string[]) {
+    const p = this.project!;
+    const gone = new Set(ids);
+    p.clips = p.clips.filter((c) => !gone.has(c.id));
+    for (const pads of p.chains) {
+      for (const code in pads) {
+        const pad = pads[code];
+        if (!pad.clips.some((id) => gone.has(id))) continue;
+        pad.clips = pad.clips.filter((id) => !gone.has(id));
+        if (!pad.clips.length) delete pads[code];
+      }
+    }
+    this.selectedClips = this.selectedClips.filter((id) => !gone.has(id));
+  }
+
+  deleteClips(ids: string[]) {
+    if (!ids.length) return;
+    this.dropClips(ids);
+    this.commit();
+  }
+
+  /** Replaces a source's clips with new cuts. */
+  cutInto(source: string, spans: { start: number; end: number; name: string }[], from: number, to: number) {
+    const p = this.project!;
+    this.dropClips(p.clips.filter((c) => c.source === source && c.start < to - 0.005 && c.end > from + 0.005).map((c) => c.id));
+    const colors = colorClips(this.analyses.get(source), spans);
+    const made: Clip[] = spans.map((s, i) => ({ id: uid('c'), source, color: colors[i], ...s }));
+    p.clips.push(...made);
+    this.sortClips();
+    this.selectedClips = [];
+    this.commit();
+    this.toast(`Made ${plural(made.length, 'clip')}`);
+  }
+
+  addClip(source: string, start: number, end: number): Clip {
+    const p = this.project!;
+    const n = p.clips.filter((c) => c.source === source).length + 1;
+    const clip: Clip = {
+      id: uid('c'), source, start, end, name: `Clip ${n}`,
+      color: colorClips(this.analyses.get(source), [{ start, end }, ...p.clips.filter((c) => c.source === source)])[0],
+    };
+    p.clips.push(clip);
+    this.sortClips();
+    this.selectedClips = [clip.id];
+    this.commit();
+    return clip;
+  }
+
+  splitClip(id: string, at: number) {
+    const p = this.project!;
+    const clip = p.clips.find((c) => c.id === id);
+    if (!clip || at < clip.start + 0.02 || at > clip.end - 0.02) return;
+    p.clips.push({ ...clip, id: uid('c'), name: `${clip.name}b`, start: at });
+    clip.end = at;
+    this.sortClips();
+    this.commit();
+  }
+
+  private sortClips() {
+    const order = new Map(this.project!.sources.map((s, i) => [s.id, i]));
+    this.project!.clips.sort((a, b) => order.get(a.source)! - order.get(b.source)! || a.start - b.start);
+  }
+
+  // Keys
+
+  pad(code: string, chain = this.chain): Pad | undefined {
+    return this.project?.chains[chain]?.[code];
+  }
+
+  assign(code: string, clipIds: string[], add = false) {
+    const p = this.project!;
+    const clips = clipIds.map((id) => this.clipById.get(id)).filter((c): c is Clip => !!c);
+    if (!clips.length) return;
+    const pads = p.chains[this.chain];
+    const old = pads[code];
+    if (old) {
+      if (add) {
+        old.clips.push(...clips.map((c) => c.id));
+      } else {
+        old.clips = clips.map((c) => c.id);
+        old.light.color = clips[0].color;
+      }
+    } else {
+      pads[code] = { ...newPad(clips[0], this.lastLight), clips: clips.map((c) => c.id) };
+    }
+    this.selectedKey = code;
+    this.commit();
+  }
+
+  /** New pads borrow the effect used last, so a look carries across the board. */
+  lastLight: { effect: string; speed: number } | undefined;
+
+  clearPad(code: string) {
+    delete this.project!.chains[this.chain][code];
+    this.commit();
+  }
+
+  /** Swaps two keys, or moves a pad to an empty one. */
+  movePad(from: string, to: string) {
+    if (from === to) return;
+    const pads = this.project!.chains[this.chain];
+    const a = pads[from];
+    const b = pads[to];
+    if (!a) return;
+    pads[to] = a;
+    if (b) pads[from] = b;
+    else delete pads[from];
+    this.selectedKey = to;
+    this.commit();
+  }
+
+  /** Lays unmapped clips on free keys, chain after chain. */
+  fill(ids: string[]) {
+    const p = this.project!;
+    const order = fillOrder(p.numberRow);
+    const queue = ids.map((id) => this.clipById.get(id)).filter((c): c is Clip => !!c);
+    const total = queue.length;
+    let chain = this.chain;
+    const effects = ['ripple', 'cross', 'burst', 'diagonals', 'swirl', 'row', 'sparkle', 'column'];
+    for (; chain < CHAINS && queue.length; chain++) {
+      for (const code of order) {
+        if (!queue.length) break;
+        if (p.chains[chain][code]) continue;
+        p.chains[chain][code] = newPad(queue.shift()!, this.lastLight ?? { effect: effects[chain] });
+      }
+    }
+    this.commit();
+    const placed = total - queue.length;
+    this.toast(queue.length ? `Placed ${plural(placed, 'clip')}. ${queue.length} did not fit.` : `Placed ${plural(placed, 'clip')}`, queue.length > 0);
+  }
+
+  clearChain() {
+    this.project!.chains[this.chain] = {};
+    this.commit();
+  }
+}
+
+export const fileSafe = (name: string) => name.replace(/[^\p{L}\p{N} ._-]/gu, '').trim() || 'Tapdeck';
+
+export const app = new App();

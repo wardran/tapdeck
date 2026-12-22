@@ -1,0 +1,134 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { engine } from '../lib/audio';
+  import { KEYSETS } from '../lib/palette';
+  import { keylights } from '../lib/keylights.svelte';
+  import { app } from '../lib/state.svelte';
+  import { desktop, store } from '../lib/storage';
+
+  const s = $derived(app.settings);
+  let where = $state('');
+  let latency = $state(0);
+  onMount(() => {
+    void store.location().then((w) => (where = w));
+    latency = engine.latency;
+    const t = setInterval(() => (latency = engine.latency), 1000);
+    return () => clearInterval(t);
+  });
+  const set = <K extends keyof typeof app.settings>(key: K, value: (typeof app.settings)[K]) => {
+    app.settings[key] = value;
+    app.saveSettings();
+  };
+  const light = $derived.by(() => {
+    const l = keylights.status;
+    if (l.phase === 'on') return `Lighting up your ${l.device}.${l.rate ? ` ${l.rate} updates a second.` : ''}`;
+    return l.message || 'Looking for your keyboard';
+  });
+  const keys: [string[], string][] = [
+    [['F1', 'to', 'F6'], 'Switch page. On a small keyboard, Ctrl and 1 to 6'],
+    [['1', 'to', '8'], 'Change chain'],
+    [['Space'], 'Stop all sound. In Chop, play or pause'],
+    [['Enter'], 'Start or stop recording, in Perform'],
+    [['C'], 'Cut at the playhead, in Chop'],
+    [['Shift'], 'Hold to pick several clips or keys'],
+    [['Delete'], 'Remove the selected clip, or clear the key'],
+    [['Ctrl', 'Z'], 'Undo. Add Shift to redo'],
+  ];
+</script>
+
+<div class="page scroll">
+  <div class="cols">
+    <section>
+      <h2>Keycaps</h2>
+      <div class="sets">
+        {#each KEYSETS as k (k.id)}
+          <button aria-pressed={s.keyset === k.id} onclick={() => set('keyset', k.id)}>
+            <span class="trio" style:background={k.caps[0]}><i style:background="#fff"></i><i style:background={k.caps[1]}></i><i style:background={k.caps[2]}></i></span>
+            {k.name}
+          </button>
+        {/each}
+      </div>
+
+      <h2>Room</h2>
+      <div class="seg" role="group" aria-label="Room">
+        <button aria-pressed={s.room === 'auto'} onclick={() => set('room', 'auto')}>Dark on stage</button>
+        <button aria-pressed={s.room === 'day'} onclick={() => set('room', 'day')}>Always bright</button>
+        <button aria-pressed={s.room === 'dark'} onclick={() => set('room', 'dark')}>Always dark</button>
+      </div>
+
+      <h2>On the keys in Perform</h2>
+      <div class="seg" role="group" aria-label="On the keys in Perform">
+        <button aria-pressed={s.legends === 'letters'} onclick={() => set('legends', 'letters')}>Letters only</button>
+        <button aria-pressed={s.legends === 'names'} onclick={() => set('legends', 'names')}>Letters and clip names</button>
+      </div>
+
+      <h2>Light</h2>
+      <label>Glow around the keys
+        <input type="range" min="0" max="1" step="0.01" value={s.glow} oninput={(e) => set('glow', e.currentTarget.valueAsNumber)} />
+      </label>
+      <label class="check"><input type="checkbox" checked={s.soft} onchange={(e) => set('soft', e.currentTarget.checked)} />
+        <span>Gentle lights<br /><span class="quiet">Slows and dims changes for anyone sensitive to flashing.</span></span>
+      </label>
+    </section>
+
+    <section>
+      <h2>Your keyboard's lights</h2>
+      {#if desktop}
+        <label class="check"><input type="checkbox" checked={s.keylights} onchange={(e) => { set('keylights', e.currentTarget.checked); void keylights.apply(); }} />
+          <span>Light up my real keyboard<br /><span class="quiet">Works with the Redragon K617, and with most RGB keyboards if OpenRGB is open with its SDK server started.</span></span>
+        </label>
+        {#if s.keylights}
+          <p class="state" class:on={keylights.status.phase === 'on'} aria-live="polite">{light}</p>
+          <label>Brightness of effects
+            <input type="range" min="0.2" max="1" step="0.01" value={s.keyBrightness} oninput={(e) => { set('keyBrightness', e.currentTarget.valueAsNumber); keylights.rest(); }} />
+          </label>
+          <label>Light under resting keys
+            <input type="range" min="0" max="0.6" step="0.01" value={s.keyBase} oninput={(e) => { set('keyBase', e.currentTarget.valueAsNumber); keylights.rest(); }} />
+          </label>
+        {/if}
+      {:else}
+        <p class="quiet">The desktop app can copy the lights to an RGB keyboard. A browser can't.</p>
+      {/if}
+
+      <h2>Sound</h2>
+      <label>Volume {Math.round(s.volume * 100)}%
+        <input type="range" min="0" max="1.2" step="0.01" value={s.volume} oninput={(e) => set('volume', e.currentTarget.valueAsNumber)} />
+      </label>
+      <p class="quiet">Sound reaches your output about {latency} ms after a key press. Bluetooth headphones add much more, so use wired ones or speakers to play in time.</p>
+
+      <h2>Keyboard</h2>
+      <p class="quiet">Letters update to match your layout as you type. If some chords go silent, your keyboard can't report those keys together. Most gaming keyboards can.</p>
+      <dl>
+        {#each keys as [k, what] (what)}
+          <dt>{#each k as part}{#if part === 'to'}{' to '}{:else}<kbd>{part}</kbd>{' '}{/if}{/each}</dt>
+          <dd>{what}</dd>
+        {/each}
+      </dl>
+
+      <h2>Projects</h2>
+      <p class="quiet path">Saved automatically in {where}</p>
+    </section>
+  </div>
+</div>
+
+<style>
+  .page { height: 100%; padding: 22px 40px 48px; }
+  .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 500px)); gap: 72px; }
+  section { display: grid; gap: 12px; align-content: start; justify-items: start; }
+  h2:not(:first-child) { margin-top: 24px; }
+  .sets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; width: 100%; }
+  .sets button { border: 0; background: none; padding: 0 0 4px; border-radius: 12px; font-weight: 600; }
+  .trio { display: flex; justify-content: center; gap: 5px; padding: 20px 8px; border-radius: 12px; margin-bottom: 6px; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ink) 22%, transparent); }
+  .trio i { width: 23px; height: 23px; border-radius: 6px; box-shadow: 0 3px 0 rgb(0 0 0 / 0.22); }
+  .sets button[aria-pressed='true'] .trio { box-shadow: 0 0 0 3.5px var(--ink); }
+  label { width: 100%; font-weight: 600; }
+  label .quiet { font-weight: 500; }
+  .check { display: flex; gap: 12px; align-items: flex-start; }
+  .check input { width: 19px; height: 19px; accent-color: var(--ink); }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 9px 20px; margin: 4px 0 0; }
+  dt { white-space: nowrap; }
+  dd { margin: 0; }
+  .state { padding: 9px 14px; border-radius: 9px; background: var(--panel); font-weight: 600; width: 100%; }
+  .state.on { background: var(--accent); color: var(--on-accent); }
+  .path { -webkit-user-select: text; user-select: text; word-break: break-word; }
+</style>

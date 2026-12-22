@@ -1,0 +1,103 @@
+export type PageId = 'library' | 'chop' | 'map' | 'lights' | 'perform' | 'settings';
+
+/** An audio file that belongs to a project: the song, or an extra sample. */
+export interface Source {
+  id: string;
+  name: string;
+  file: string;
+  duration: number;
+}
+
+/** A stretch of a source, in seconds. This is what a key plays. */
+export interface Clip {
+  id: string;
+  source: string;
+  name: string;
+  start: number;
+  end: number;
+  color: number;
+}
+
+/** once: plays to its end. hold: stops on release. loop: press to start, press to stop. */
+export type PlayMode = 'once' | 'hold' | 'loop';
+
+export type EffectId =
+  | 'glow' | 'ripple' | 'burst' | 'cross' | 'diagonals' | 'row'
+  | 'column' | 'sweep' | 'swirl' | 'sparkle' | 'flash';
+
+export interface Light {
+  /** A built-in effect, or the id of one the user drew. */
+  effect: EffectId | (string & {});
+  color: number;
+  color2: number;
+  /** 0.4 slow to 2.5 fast. */
+  speed: number;
+}
+
+export interface Pad {
+  /** Several clips play one after another, one per press. */
+  clips: string[];
+  mode: PlayMode;
+  /** Pads in the same cut group silence each other. 0 is none. */
+  cut: number;
+  gain: number;
+  light: Light;
+}
+
+/** A light show drawn frame by frame: key code to palette index. */
+export interface DrawnEffect {
+  id: string;
+  name: string;
+  fps: number;
+  frames: Record<string, number>[];
+}
+
+/** d: key down, u: key up, c: chain change. t is seconds from the start. */
+export interface TakeEvent {
+  t: number;
+  k: 'd' | 'u' | 'c';
+  code: string;
+  chain: number;
+  /** Plays this clip instead of the pad's next one. */
+  clip?: string;
+}
+
+export interface Take {
+  id: string;
+  name: string;
+  duration: number;
+  events: TakeEvent[];
+}
+
+export interface Project {
+  version: 1;
+  id: string;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+  bpm: number;
+  /** Seconds into the song where bar 1 starts. */
+  offset: number;
+  /** What keys 1 to 8 do: change chain, or play like every other key. */
+  numberRow: 'chains' | 'pads';
+  sources: Source[];
+  clips: Clip[];
+  /** One entry per chain: key code to pad. */
+  chains: Record<string, Pad>[];
+  effects: DrawnEffect[];
+  takes: Take[];
+}
+
+export interface Settings {
+  keyset: string;
+  room: 'auto' | 'day' | 'dark';
+  volume: number;
+  legends: 'letters' | 'names';
+  glow: number;
+  soft: boolean;
+  /** Copy the lights to the real keyboard. */
+  keylights: boolean;
+  keyBrightness: number;
+  /** The even light under keys that are not playing. */
+  keyBase: number;
+}
