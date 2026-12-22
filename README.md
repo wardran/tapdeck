@@ -26,7 +26,7 @@ The installers are not signed, so Windows and macOS warn about an unknown develo
 ## Make a cover
 
 1. **Library (F1).** Drop a song in. Tapdeck works out the tempo and where the bars start.
-2. **Chop (F2).** Press Play and check the numbered lines match the beat. If not, use ÷2, ×2, Tap, or move the playhead to a first beat and choose Start bar 1 here. Then cut on the beat, on each hit, or by hand with C.
+2. **Chop (F2).** Press Play and check the numbered lines match the beat. If not, use ÷2, ×2 or Tap for the tempo, and Move the grid for the timing. Pick how finely to split each beat, from 1/1 to 1/16, then click the waveform to cut. Cuts snap to the lines. You can also press C along with the song. Right-click a cut to remove it, or drag it to move it. Hold Alt to ignore the grid.
 3. **Map (F3).** Put clips on keys. Pick one and press a key, drag it over, or let Tapdeck place them all. A key can hold several clips that play in turn.
 4. **Lights (F4).** Choose an effect and colours for each key, or draw your own frame by frame.
 5. **Perform (F5).** Play. Record takes, watch them back, and save them as WAV files.
@@ -59,7 +59,8 @@ KERNEL=="hidraw*", ATTRS{idVendor}=="258a", ATTRS{idProduct}=="0049", TAG+="uacc
 | `src/pages` | One file per page |
 | `src/components` | The keyboard, waveform and other shared parts |
 | `src/lib/audio.ts` | Playing clips, loops and cut groups; rendering WAV files |
-| `src/lib/analysis.ts` | Finding the tempo, bars and hits |
+| `src/lib/analysis.ts` | Finding the tempo and bars, colouring clips by sound |
+| `src/lib/grid.ts` | The beat grid: snapping, line colours, naming clips by place |
 | `src/lib/lights.ts` | Light effects. Add one by extending `EffectId`, `EFFECTS`, `LIFE` and `sample` |
 | `src/lib/player.svelte.ts` | Key presses, recording and playing takes |
 | `src/lib/state.svelte.ts` | The open project, undo and saving |

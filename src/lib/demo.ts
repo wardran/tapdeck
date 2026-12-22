@@ -1,5 +1,5 @@
 import { encodeWav, engine } from './audio';
-import { analyse, colorClips } from './analysis';
+import { analyse, colorOf } from './analysis';
 import { fillOrder } from './keys';
 import { blankProject, newPad } from './project';
 import type { Clip, DrawnEffect, Project, Source } from './types';
@@ -211,7 +211,9 @@ export async function makeDemo(): Promise<{ project: Project; song: Part; drums:
   const spans = Array.from({ length: BARS * 4 }, (_, i) => ({
     start: i * BEAT, end: (i + 1) * BEAT, name: `${Math.floor(i / 4) + 1}.${(i % 4) + 1}`,
   }));
-  const colors = colorClips(await analyse(songAudio), spans);
+  const sound = await analyse(songAudio);
+  const colors: number[] = [];
+  for (const s of spans) colors.push(colorOf(sound, s.start, s.end, colors.at(-1)));
   const beats: Clip[] = spans.map((s, i) => ({ id: uid('c'), source: song[0].id, color: colors[i], ...s }));
   const hits: Clip[] = [['Kick', 0, 0.45, 0], ['Snare', 0.5, 0.75, 2], ['Hat', 1, 1.15, 7], ['Crash', 1.5, 3.4, 12]]
     .map(([name, start, end, color]) => ({ id: uid('c'), source: drums[0].id, name, start, end, color }) as Clip);

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { onMount } from 'svelte';
+  import WindowButtons from './components/WindowButtons.svelte';
   import { engine } from './lib/audio';
   import { drag } from './lib/drag.svelte';
   import { isKey } from './lib/keys';
@@ -32,6 +33,8 @@
   let width = $state(innerWidth);
   let height = $state(innerHeight);
   const zoom = $derived(Math.min(1, width / 1040));
+  // The app draws its own title bar. A Mac keeps its three buttons, on the left.
+  const mac = desktop && navigator.userAgent.includes('Macintosh');
   let confirmBox = $state<HTMLDialogElement>();
 
   $effect(() => {
@@ -135,21 +138,22 @@
 <svelte:window bind:innerWidth={width} bind:innerHeight={height} onkeydown={keydown} onkeyup={(e) => player.release(e.code)} onblur={() => player.releaseAll()} />
 
 <div class="app" style:zoom style:height="{height / zoom}px">
-  <header>
-    <div class="title">
-      <span class="mark">Tapdeck</span>
+  <header class:mac class:desktop data-tauri-drag-region>
+    <div class="title" data-tauri-drag-region>
+      <span class="mark" data-tauri-drag-region>Tapdeck</span>
       {#if app.project}
-        <span class="open cut" title={app.project.name}>{app.project.name}</span>
+        <span class="open cut" title={app.project.name} data-tauri-drag-region>{app.project.name}</span>
         {#if app.saving === 'failed'}<button class="btn small bad" onclick={() => app.commit()}>Not saved. Try again</button>{/if}
       {/if}
     </div>
-    <nav aria-label="Pages">
+    <nav aria-label="Pages" data-tauri-drag-region>
       {#each pages as p, i (p.id)}
         <button class="fkey" class:on={app.page === p.id} class:apart={p.id === 'settings'} aria-current={app.page === p.id ? 'page' : undefined} onclick={() => go(p.id)}>
           <span class="f">F{i + 1}</span>{p.name}
         </button>
       {/each}
     </nav>
+    {#if desktop && !mac}<WindowButtons />{/if}
   </header>
   <main>
     {#if app.ready}<View />{/if}
@@ -182,8 +186,10 @@
 
 <style>
   .app { display: flex; flex-direction: column; background: var(--desk); color: var(--ink); transition: background 500ms, color 300ms; }
-  header { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; padding: 14px 24px 12px; }
-  .title { display: flex; align-items: baseline; gap: 14px; min-width: 0; padding-bottom: 8px; }
+  header { display: flex; align-items: center; padding: 14px 24px 12px; }
+  header.desktop { padding: 10px 10px 12px 24px; }
+  header.mac { padding: 10px 24px 12px 88px; }
+  .title { display: flex; align-items: baseline; gap: 14px; min-width: 0; margin-right: auto; padding-right: 24px; }
   .mark { font-size: 23px; font-weight: 800; letter-spacing: -0.015em; }
   .open { color: var(--ink-2); font-weight: 600; max-width: 260px; }
   nav { display: flex; gap: 6px; }

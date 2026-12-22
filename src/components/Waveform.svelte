@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import type { Peaks } from '../lib/analysis';
   import { engine } from '../lib/audio';
+  import { DIVISORS, lineColor, placeName } from '../lib/grid';
   import { hex } from '../lib/palette';
   import { app } from '../lib/state.svelte';
   import type { Clip } from '../lib/types';
@@ -11,37 +12,49 @@
     source: string;
     duration: number;
     clips: Clip[];
-    /** Where automatic cuts would land. */
-    cuts: number[];
     bpm: number;
     offset: number;
+    /** Parts per beat. */
+    divisor: number;
+    /** cut: a click cuts. select: a click picks a clip, a drag picks a stretch. */
+    tool: 'cut' | 'select';
+    /** A first cut that has no second one yet. */
+    mark?: number;
     playing: boolean;
     cursor: number;
     range?: { start: number; end: number };
     snapTo: (t: number) => number;
     onseek: (t: number) => void;
     onhear: (start: number, end: number) => void;
+    oncut: (t: number) => void;
+    onuncut: (t: number) => void;
   }
-  let { source, duration, clips, cuts, bpm, offset, playing, cursor = $bindable(), range = $bindable(), snapTo, onseek, onhear }: Props = $props();
+  let {
+    source, duration, clips, bpm, offset, divisor, tool, mark, playing,
+    cursor = $bindable(), range = $bindable(), snapTo, onseek, onhear, oncut, onuncut,
+  }: Props = $props();
 
   let canvas: HTMLCanvasElement;
   let overview: HTMLCanvasElement;
   let peaks = $state.raw<Peaks>();
   let start = $state(0);
   let span = $state(1);
-  let hover = $state('text');
+  let hover = $state('default');
+  /** Where a click would cut. */
+  let ghost = $state<number>();
   let dirty = true;
 
   $effect(() => {
     void app.audioVersion;
     const id = source;
+    // Four bars fill the screen, close enough to see the lines between beats.
+    span = Math.min(duration, untrack(() => (16 * 60) / bpm));
     start = 0;
-    span = duration;
     peaks = undefined;
     void app.peaksOf(id).then((p) => { if (id === source) peaks = p; });
   });
   $effect(() => {
-    void [peaks, start, span, cursor, range?.start, range?.end, cuts, bpm, offset, app.selectedClips.length, app.settings.keyset, app.settings.room];
+    void [peaks, start, span, cursor, range?.start, range?.end, bpm, offset, divisor, mark, ghost, tool, app.selectedClips.length, app.settings.keyset, app.settings.room];
     for (const c of clips) void [c.start, c.end, c.color, c.name];
     dirty = true;
   });
@@ -106,23 +119,6 @@
     g.font = "600 12px 'National Park Variable'";
     g.textBaseline = 'middle';
 
-    // Beat grid
-    const beat = 60 / bpm;
-    const px = (beat / span) * w;
-    const unit = px > 14 ? 1 : px * 4 > 14 ? 4 : px * 16 > 14 ? 16 : 64;
-    for (let n = Math.ceil((start - offset) / (beat * unit)) * unit; offset + n * beat < start + span; n += unit) {
-      const x = X(offset + n * beat);
-      const bar = n % 4 === 0;
-      g.fillStyle = ink;
-      g.globalAlpha = bar ? 0.28 : 0.11;
-      g.fillRect(x, TOP, 1, h - TOP);
-      if (bar && n >= 0 && px * Math.max(4, unit) > 34) {
-        g.globalAlpha = 0.75;
-        g.fillText(String(n / 4 + 1), x + 4, TOP / 2);
-      }
-    }
-    g.globalAlpha = 1;
-
     // Clips sit behind the wave as blocks of their own colour.
     for (const c of clips) {
       const a = X(c.start);
@@ -143,7 +139,41 @@
     }
 
     g.fillStyle = ink;
+    g.globalAlpha = 0.6;
     wave(g, w, TOP + (h - TOP) / 2, (h - TOP) / 2 - 14, start, span);
+    g.globalAlpha = 1;
+
+    // The grid. Finer lines are shorter in the ruler and only drawn when there is room.
+    const beat = 60 / bpm;
+    const px = (beat / span) * w;
+    const parts = [divisor, ...DIVISORS.map((d) => d.n).filter((n) => divisor % n === 0).reverse()].find((n) => px / n >= 7);
+    if (parts) {
+      const size = beat / parts;
+      for (let k = Math.ceil((start - offset) / size - 1e-6); offset + k * size <= start + span; k++) {
+        const x = X(offset + k * size);
+        const color = lineColor(k, parts);
+        const bar = k % (parts * 4) === 0;
+        g.fillStyle = color || ink;
+        g.globalAlpha = color ? 0.62 : bar ? 0.9 : 0.55;
+        const wide = bar ? 2 : 1;
+        g.fillRect(x - wide / 2, TOP, wide, h - TOP);
+        g.globalAlpha = 1;
+        const tall = bar ? 0 : color ? 5 : 9;
+        if (tall) g.fillRect(x - 1, TOP - tall, 2, tall);
+      }
+    }
+    const every = px * 4 > 34 ? 4 : px * 16 > 34 ? 16 : px * 64 > 34 ? 64 : 256;
+    g.fillStyle = ink;
+    for (let n = Math.ceil((start - offset) / (beat * every)) * every; offset + n * beat < start + span; n += every) {
+      if (n < 0) continue;
+      const x = X(offset + n * beat);
+      if (!parts) {
+        g.globalAlpha = 0.4;
+        g.fillRect(x, TOP, 1, h - TOP);
+        g.globalAlpha = 1;
+      }
+      g.fillText(String(n / 4 + 1), x + 4, TOP / 2 - 1);
+    }
 
     for (const c of clips) {
       const a = Math.max(0, X(c.start));
@@ -160,21 +190,33 @@
       g.fillText(c.name, a + 8, h - 13);
     }
 
-    if (cuts.length) {
-      g.strokeStyle = ink;
-      g.globalAlpha = Math.min(0.8, (w / cuts.length) * (duration / span) * 0.1);
-      g.setLineDash([4, 4]);
-      g.lineWidth = 1.5;
+    const x = X(cursor);
+    if (x >= -2 && x <= w + 2) {
+      g.fillStyle = css.getPropertyValue('--danger');
+      g.fillRect(x - 1, 6, 2, h);
       g.beginPath();
-      for (const t of cuts) {
-        const x = X(t);
-        if (x < 0 || x > w) continue;
-        g.moveTo(x, TOP);
-        g.lineTo(x, h);
-      }
-      g.stroke();
-      g.setLineDash([]);
-      g.globalAlpha = 1;
+      g.arc(x, 7, 5, 0, 7);
+      g.fill();
+    }
+
+    const flag = (t: number, fill: string, text: string) => {
+      const x = X(t);
+      if (x < -2 || x > w + 2) return;
+      g.fillStyle = fill;
+      g.fillRect(x - 1.5, TOP - 4, 3, h - TOP + 4);
+      const wide = g.measureText(text).width + 12;
+      const left = clamp(x - wide / 2, 0, w - wide);
+      g.beginPath();
+      g.roundRect(left, 1, wide, 18, 5);
+      g.fill();
+      g.fillStyle = desk;
+      g.fillText(text, left + 6, 10.5);
+    };
+    if (mark !== undefined) flag(mark, ink, 'Start');
+    if (ghost !== undefined) {
+      const k = Math.round((ghost - offset) / (beat / divisor));
+      const on = Math.abs(offset + (k * beat) / divisor - ghost) < 0.001;
+      flag(ghost, (on && lineColor(k, divisor)) || ink, placeName({ bpm, offset }, ghost));
     }
 
     if (range) {
@@ -184,15 +226,6 @@
       g.globalAlpha = 1;
       g.fillRect(X(range.start) - 1, TOP, 2.5, h - TOP);
       g.fillRect(X(range.end) - 1, TOP, 2.5, h - TOP);
-    }
-
-    const x = X(cursor);
-    if (x >= -2 && x <= w + 2) {
-      g.fillStyle = css.getPropertyValue('--danger');
-      g.fillRect(x - 1, 6, 2, h);
-      g.beginPath();
-      g.arc(x, 7, 5, 0, 7);
-      g.fill();
     }
 
     const o = fit(overview);
@@ -232,52 +265,77 @@
     };
   }
 
+  const free = (e: MouseEvent, t: number) => clamp(e.altKey ? t : snapTo(t), 0, duration);
+  const atMark = (t: number) => mark !== undefined && Math.abs(mark - t) < (6 / canvas.clientWidth) * span;
+
+  function look(e: PointerEvent) {
+    const t = at(e);
+    const ruler = e.clientY - canvas.getBoundingClientRect().top <= TOP;
+    const edge = !ruler && edges(t);
+    hover = ruler ? 'pointer' : edge ? 'ew-resize' : tool === 'cut' ? 'crosshair' : 'text';
+    ghost = tool === 'cut' && !ruler && !edge ? free(e, t) : undefined;
+  }
+
   function pointerdown(e: PointerEvent) {
     if (e.button !== 0) return;
     canvas.setPointerCapture(e.pointerId);
     const t0 = at(e);
-    const y = e.clientY - canvas.getBoundingClientRect().top;
     const x0 = e.clientX;
-    const edge = y > TOP ? edges(t0) : undefined;
+    const ruler = e.clientY - canvas.getBoundingClientRect().top <= TOP;
+    const edge = ruler ? undefined : edges(t0);
+    const names = edge?.starts.map((c) => [c.id, c.start] as const) ?? [];
     let moved = false;
+    if (ruler) onseek(clamp(t0, 0, duration));
     const move = (ev: PointerEvent) => {
       if (!moved && Math.abs(ev.clientX - x0) < 4) return;
       moved = true;
       const t = clamp(at(ev), 0, duration);
-      if (y <= TOP) {
+      if (ruler) {
         onseek(t);
       } else if (edge) {
         const lo = Math.max(0, ...edge.ends.map((c) => c.start + 0.02));
         const hi = Math.min(duration, ...edge.starts.map((c) => c.end - 0.02));
-        const v = clamp(ev.altKey ? t : snapTo(t), lo, hi);
+        const v = clamp(free(ev, t), lo, hi);
         for (const c of edge.starts) c.start = v;
         for (const c of edge.ends) c.end = v;
-      } else {
-        const a = ev.altKey ? t0 : snapTo(t0);
-        const b = ev.altKey ? t : snapTo(t);
-        range = Math.abs(a - b) > 0.02 ? { start: Math.max(0, Math.min(a, b)), end: Math.min(duration, Math.max(a, b)) } : undefined;
+      } else if (tool === 'select') {
+        const a = free(ev, t0);
+        const b = free(ev, t);
+        range = Math.abs(a - b) > 0.02 ? { start: Math.min(a, b), end: Math.max(a, b) } : undefined;
       }
     };
-    const up = () => {
+    const up = (ev: PointerEvent) => {
       canvas.removeEventListener('pointermove', move);
       canvas.removeEventListener('pointerup', up);
       canvas.removeEventListener('pointercancel', up);
-      if (moved) {
-        if (edge) app.commit();
-        return;
-      }
-      if (y <= TOP) {
+      if (ruler || ev.type === 'pointercancel') return;
+      if (edge && (moved || tool === 'cut')) {
+        if (!moved) return;
+        for (const [id, from] of names) app.moved(id, from);
+        app.commit();
+      } else if (tool === 'cut') {
+        // The line follows the pointer until release, so a cut can still be lined up.
+        oncut(free(ev, at(ev)));
+      } else if (!moved) {
+        const hit = clips.filter((c) => t0 >= c.start && t0 < c.end).sort((a, b) => a.end - a.start - (b.end - b.start))[0];
+        range = undefined;
+        app.selectedClips = hit ? (e.shiftKey ? [...app.selectedClips, hit.id] : [hit.id]) : [];
         onseek(t0);
-        return;
       }
-      const hit = clips.filter((c) => t0 >= c.start && t0 < c.end).sort((a, b) => a.end - a.start - (b.end - b.start))[0];
-      range = undefined;
-      app.selectedClips = hit ? (e.shiftKey ? [...app.selectedClips, hit.id] : [hit.id]) : [];
-      onseek(t0);
     };
     canvas.addEventListener('pointermove', move);
     canvas.addEventListener('pointerup', up);
     canvas.addEventListener('pointercancel', up);
+  }
+
+  /** Right click takes a cut away. */
+  function contextmenu(e: MouseEvent) {
+    e.preventDefault();
+    const t = at(e);
+    const edge = edges(t);
+    const c = edge?.starts[0] ?? edge?.ends[0];
+    if (c) onuncut(edge?.starts.length ? c.start : c.end);
+    else if (mark !== undefined && atMark(t)) onuncut(mark);
   }
 
   function wheel(e: WheelEvent) {
@@ -327,10 +385,12 @@
 
 <div class="wave">
   <canvas
-    bind:this={canvas} class="big" style:cursor={hover} aria-label="Waveform. Drag to select, scroll to zoom."
+    bind:this={canvas} class="big" style:cursor={hover} aria-label="Waveform. Click to cut, right-click a cut to remove it, scroll to zoom."
     onpointerdown={pointerdown}
-    onpointermove={(e) => { const y = e.offsetY; hover = y <= TOP ? 'pointer' : edges(at(e)) ? 'ew-resize' : 'text'; }}
-    ondblclick={(e) => { const t = at(e); const c = clips.find((c) => t >= c.start && t < c.end); if (c) onhear(c.start, c.end); }}
+    onpointermove={look}
+    onpointerleave={() => (ghost = undefined)}
+    oncontextmenu={contextmenu}
+    ondblclick={(e) => { if (tool === 'cut') return; const t = at(e); const c = clips.find((c) => t >= c.start && t < c.end); if (c) onhear(c.start, c.end); }}
   ></canvas>
   <div class="row under">
     <canvas bind:this={overview} class="small" onpointerdown={pan} onpointermove={pan} aria-hidden="true"></canvas>

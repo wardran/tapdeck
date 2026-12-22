@@ -1,6 +1,7 @@
-import { analyse, colorClips, detectTempo, makePeaks, type Analysis, type Peaks } from './analysis';
+import { analyse, colorOf, detectTempo, makePeaks, type Analysis, type Peaks } from './analysis';
 import { engine } from './audio';
 import { pack, unpack } from './bundle';
+import { placeName } from './grid';
 import { CHAINS, fillOrder } from './keys';
 import { blankProject, newPad, readProject } from './project';
 import { store } from './storage';
@@ -9,7 +10,7 @@ import { baseName, plural, uid } from './util';
 
 const SETTINGS_KEY = 'tapdeck.settings';
 const defaults: Settings = {
-  keyset: 'harbour', room: 'auto', volume: 0.9, legends: 'letters', glow: 0.8, keylights: false, keyBrightness: 1, keyBase: 0.22,
+  keyset: 'harbour', room: 'auto', volume: 0.9, legends: 'letters', glow: 0.8, divisor: 4, keylights: false, keyBrightness: 1, keyBase: 0.22,
   soft: typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches,
 };
 
@@ -446,41 +447,74 @@ class App {
     this.commit();
   }
 
-  /** Replaces a source's clips with new cuts. */
-  cutInto(source: string, spans: { start: number; end: number; name: string }[], from: number, to: number) {
+  private newClip(source: string, start: number, end: number): Clip {
     const p = this.project!;
-    this.dropClips(p.clips.filter((c) => c.source === source && c.start < to - 0.005 && c.end > from + 0.005).map((c) => c.id));
-    const colors = colorClips(this.analyses.get(source), spans);
-    const made: Clip[] = spans.map((s, i) => ({ id: uid('c'), source, color: colors[i], ...s }));
-    p.clips.push(...made);
-    this.sortClips();
-    this.selectedClips = [];
-    this.commit();
-    this.toast(`Made ${plural(made.length, 'clip')}`);
-  }
-
-  addClip(source: string, start: number, end: number): Clip {
-    const p = this.project!;
-    const n = p.clips.filter((c) => c.source === source).length + 1;
+    const before = p.clips.filter((c) => c.source === source && c.start < start).at(-1);
     const clip: Clip = {
-      id: uid('c'), source, start, end, name: `Clip ${n}`,
-      color: colorClips(this.analyses.get(source), [{ start, end }, ...p.clips.filter((c) => c.source === source)])[0],
+      id: uid('c'), source, start, end, name: placeName(p, start),
+      color: colorOf(this.analyses.get(source), start, end, before?.color),
     };
     p.clips.push(clip);
     this.sortClips();
+    return clip;
+  }
+
+  addClip(source: string, start: number, end: number): Clip {
+    const clip = this.newClip(source, start, end);
     this.selectedClips = [clip.id];
     this.commit();
     return clip;
   }
 
-  splitClip(id: string, at: number) {
+  /**
+   * Cuts the song at a time. Clips are what lies between two cuts, so the first
+   * cut only leaves a mark: this returns it, to pass back in with the next one.
+   */
+  cutAt(source: string, t: number, mark?: number): number | undefined {
     const p = this.project!;
-    const clip = p.clips.find((c) => c.id === id);
-    if (!clip || at < clip.start + 0.02 || at > clip.end - 0.02) return;
-    p.clips.push({ ...clip, id: uid('c'), name: `${clip.name}b`, start: at });
-    clip.end = at;
-    this.sortClips();
+    const NEAR = 0.012;
+    const clips = p.clips.filter((c) => c.source === source);
+    if (clips.some((c) => Math.abs(c.start - t) < NEAR || Math.abs(c.end - t) < NEAR)) return mark;
+    if (mark !== undefined && Math.abs(mark - t) < NEAR) return mark;
+    this.selectedClips = [];
+
+    const inside = clips.filter((c) => t > c.start && t < c.end).sort((a, b) => a.end - a.start - (b.end - b.start))[0];
+    if (inside) {
+      const { end } = inside;
+      inside.end = t;
+      this.newClip(source, t, end);
+      this.commit();
+      return mark;
+    }
+    // Between clips: reach back to the cut before, or on to the one after.
+    const left = Math.max(-Infinity, ...clips.map((c) => c.end).filter((v) => v < t), mark !== undefined && mark < t ? mark : -Infinity);
+    const right = Math.min(Infinity, ...clips.map((c) => c.start).filter((v) => v > t), mark !== undefined && mark > t ? mark : Infinity);
+    if (left > -Infinity) this.newClip(source, left, t);
+    else if (right < Infinity) this.newClip(source, t, right);
+    else return t;
     this.commit();
+    return mark === left || mark === right ? undefined : mark;
+  }
+
+  /** Takes a cut away. The clips on both sides become one. */
+  uncut(source: string, t: number) {
+    const p = this.project!;
+    const near = (v: number) => Math.abs(v - t) < 0.002;
+    const before = p.clips.find((c) => c.source === source && near(c.end));
+    const after = p.clips.find((c) => c.source === source && near(c.start));
+    if (before && after) {
+      before.end = after.end;
+      this.dropClips([after.id]);
+    } else if (before ?? after) {
+      this.dropClips([(before ?? after)!.id]);
+    }
+    this.commit();
+  }
+
+  /** After an edge moved: clips still named after their place follow it. */
+  moved(id: string, from: number) {
+    const clip = this.clipById.get(id);
+    if (clip && clip.name === placeName(this.project!, from)) clip.name = placeName(this.project!, clip.start);
   }
 
   private sortClips() {

@@ -3,9 +3,9 @@
   import NoProject from '../components/NoProject.svelte';
   import Swatches from '../components/Swatches.svelte';
   import Waveform from '../components/Waveform.svelte';
-  import { findHits, detectTempo, type Analysis } from '../lib/analysis';
+  import { detectTempo } from '../lib/analysis';
   import { engine } from '../lib/audio';
-  import { CHAINS, fillOrder } from '../lib/keys';
+  import { DIVISORS, snap as snapTo, step } from '../lib/grid';
   import { hex } from '../lib/palette';
   import { app } from '../lib/state.svelte';
   import { clamp, plural, time } from '../lib/util';
@@ -21,59 +21,33 @@
   let playing = $state(false);
   let range = $state<{ start: number; end: number }>();
   let snap = $state(true);
-  let how = $state<'beats' | 'hits'>('beats');
-  let every = $state(1);
-  let sensitivity = $state(0.5);
-  let analysis = $state.raw<Analysis>();
+  let tool = $state<'cut' | 'select'>('cut');
+  /** The first cut, waiting for a second one to make a clip. */
+  let mark = $state<number>();
   let adder = $state() as HTMLInputElement;
   let taps: number[] = [];
 
   const beat = $derived(60 / (p?.bpm ?? 120));
-  const from = $derived(range?.start ?? 0);
-  const to = $derived(range?.end ?? source?.duration ?? 0);
-  const steps = [{ v: 0.5, n: 'Half a beat' }, { v: 1, n: '1 beat' }, { v: 2, n: '2 beats' }, { v: 4, n: '1 bar' }, { v: 8, n: '2 bars' }, { v: 16, n: '4 bars' }];
+  const divisor = $derived(app.settings.divisor);
 
-  // Start with a cut length that fits on the keyboard.
-  let sized = '';
-  $effect(() => {
-    if (!p || !source || sized === p.id) return;
-    sized = p.id;
-    const room = fillOrder(p.numberRow).length * CHAINS;
-    every = steps.find((s) => s.v >= 1 && source.duration / (s.v * (60 / p.bpm)) <= room)?.v ?? 16;
-  });
+  function setDivisor(n: number) {
+    app.settings.divisor = n;
+    app.saveSettings();
+  }
+  function finer(by: number) {
+    const i = DIVISORS.findIndex((d) => d.n === divisor);
+    setDivisor(DIVISORS[clamp(i + by, 0, DIVISORS.length - 1)].n);
+  }
 
+  // Clip colours come from how each part sounds, so have that ready.
   $effect(() => {
     void app.audioVersion;
-    const id = source?.id;
-    analysis = undefined;
-    if (id) void app.analysisOf(id).then((a) => { if (source?.id === id) analysis = a; });
+    if (source) void app.analysisOf(source.id);
   });
-
-  const cuts = $derived.by(() => {
-    if (!p || !source) return [];
-    if (how === 'hits') {
-      if (!analysis) return [];
-      return [from, ...findHits(analysis, sensitivity, from + 0.05, to - 0.05), to];
-    }
-    const step = every * beat;
-    const out: number[] = [];
-    let n = Math.ceil((from - p.offset - 0.01) / step);
-    for (; p.offset + n * step < to - 0.05; n++) out.push(Math.max(0, p.offset + n * step));
-    out.push(Math.min(to, source.duration));
-    return out.filter((t, i) => i === 0 || t - out[i - 1] > 0.03);
+  $effect(() => {
+    void source?.id;
+    mark = undefined;
   });
-
-  function cutNow() {
-    if (!p || !source || cuts.length < 2) return;
-    const { offset } = p;
-    const label = (t: number, i: number) => {
-      if (how === 'hits') return `Hit ${i + 1}`;
-      const b = Math.round(((t - offset) / beat) * 2) / 2;
-      const bar = Math.floor(b / 4) + 1;
-      return every >= 4 ? `Bar ${bar}` : `${bar}.${(b - (bar - 1) * 4 + 1).toString().replace('.5', '+')}`;
-    };
-    app.cutInto(source.id, cuts.slice(0, -1).map((start, i) => ({ start, end: cuts[i + 1], name: label(start, i) })), from, to);
-  }
 
   function toggle() {
     if (playing) {
@@ -99,19 +73,30 @@
     if (playing && source) engine.play(source.id, cursor, undefined, () => (playing = false));
   }
 
-  const nearBeat = (t: number) => (snap && p ? Math.max(0, p.offset + Math.round((t - p.offset) / (beat / 4)) * (beat / 4)) : t);
+  const near = (t: number) => (snap && p ? snapTo(p, divisor, t) : t);
 
-  /** Splits the clip under the playhead, or ends a new clip there. */
-  function cutHere() {
+  function cutAt(t: number) {
     if (!source) return;
-    const at = nearBeat(playing ? (engine.position ?? cursor) : cursor);
-    const inside = clips.filter((c) => at > c.start + 0.02 && at < c.end - 0.02).sort((a, b) => a.end - a.start - (b.end - b.start))[0];
-    if (inside) {
-      app.splitClip(inside.id, at);
-      return;
-    }
-    const before = Math.max(0, ...clips.filter((c) => c.end <= at + 0.02).map((c) => c.end));
-    if (at - before > 0.05) app.addClip(source.id, before, at);
+    const at = clamp(t, 0, source.duration);
+    mark = app.cutAt(source.id, at, mark);
+    // Space then plays from the new cut.
+    if (!playing) cursor = at;
+  }
+
+  function uncut(t: number) {
+    if (!source) return;
+    if (t === mark) mark = undefined;
+    else app.uncut(source.id, t);
+  }
+
+  const cutHere = () => cutAt(near(playing ? (engine.position ?? cursor) : cursor));
+
+  /** Slides the grid under the song, in milliseconds. */
+  function nudge(ms: number) {
+    if (!p) return;
+    const bar = beat * 4;
+    p.offset = (((p.offset + ms / 1000) % bar) + bar) % bar;
+    app.commit();
   }
 
   function makeClip() {
@@ -154,10 +139,16 @@
     if (e.code === 'Space') toggle();
     else if (e.code === 'KeyC') cutHere();
     else if (e.code === 'Enter' && range) makeClip();
-    else if (e.code === 'Escape') range = undefined;
+    else if (e.code === 'Escape') { range = undefined; mark = undefined; }
+    else if (e.code === 'Digit1') tool = 'cut';
+    else if (e.code === 'Digit2') tool = 'select';
+    else if (e.code === 'BracketLeft') finer(-1);
+    else if (e.code === 'BracketRight') finer(1);
     else if ((e.code === 'Delete' || e.code === 'Backspace') && app.selectedClips.length) app.deleteClips(app.selectedClips);
-    else if (e.code === 'ArrowLeft') seek(cursor - beat);
-    else if (e.code === 'ArrowRight') seek(cursor + beat);
+    else if ((e.code === 'ArrowLeft' || e.code === 'ArrowRight') && p) {
+      const by = e.code === 'ArrowLeft' ? -1 : 1;
+      seek(e.shiftKey ? cursor + by * beat * 4 : step(p, divisor, cursor, by));
+    }
     else return;
     e.preventDefault();
   }
@@ -201,12 +192,16 @@
 
     {#if source}
       <Waveform
-        source={source.id} duration={source.duration} {clips} cuts={clips.length ? [] : cuts} bpm={p.bpm} offset={p.offset}
-        {playing} bind:cursor bind:range snapTo={nearBeat} onseek={seek} onhear={hear}
+        source={source.id} duration={source.duration} {clips} bpm={p.bpm} offset={p.offset} {divisor} {tool} {mark}
+        {playing} bind:cursor bind:range snapTo={near} onseek={seek} onhear={hear} oncut={cutAt} onuncut={uncut}
       />
     {/if}
 
     <div class="transport">
+      <div class="seg" role="group" aria-label="What a click does">
+        <button aria-pressed={tool === 'cut'} title="1" onclick={() => (tool = 'cut')}>Cut</button>
+        <button aria-pressed={tool === 'select'} title="2" onclick={() => (tool = 'select')}>Select</button>
+      </div>
       <button class="btn main play" onclick={toggle}>{playing ? 'Pause' : 'Play'}</button>
       <span class="num clock">{time(cursor, 2)}</span>
       <button class="btn" onclick={cutHere}>Cut here <kbd>C</kbd></button>
@@ -214,32 +209,25 @@
         <button class="btn" onclick={() => range && hear(range.start, range.end)}>Hear selection</button>
         <button class="btn" onclick={makeClip}>Make a clip <kbd>Enter</kbd></button>
         <button class="btn flat" onclick={() => (range = undefined)}>Clear selection</button>
-      {:else}
-        <button class="btn flat" onclick={() => { p.offset = cursor % (beat * 4); app.commit(); }} title="Lines the beat grid up with the playhead">Start bar 1 here</button>
       {/if}
       <span class="grow"></span>
       <button class="btn flat" disabled={!app.canUndo} onclick={() => app.undo()}>Undo</button>
-      <label class="row"><input type="checkbox" bind:checked={snap} /> Snap to the beat</label>
+      <label class="row"><input type="checkbox" bind:checked={snap} /> Snap to the grid</label>
     </div>
 
     <div class="lower">
       <section class="panel">
-        <h2>{range ? 'Cut the selection' : 'Cut the whole song'}</h2>
-        <div class="seg fill" role="group" aria-label="Where to cut">
-          <button aria-pressed={how === 'beats'} onclick={() => (how = 'beats')}>On the beat</button>
-          <button aria-pressed={how === 'hits'} onclick={() => (how = 'hits')}>On each hit</button>
+        <div class="row"><h2 class="grow">Grid</h2><span class="quiet small">Lines per beat <kbd>[</kbd> <kbd>]</kbd></span></div>
+        <div class="grid" role="group" aria-label="Lines per beat">
+          {#each DIVISORS as d (d.n)}
+            <button class="btn small" aria-pressed={divisor === d.n} style:--line={d.color || 'var(--ink)'} onclick={() => setDivisor(d.n)}><i></i>1/{d.n}</button>
+          {/each}
         </div>
-        {#if how === 'beats'}
-          <div class="steps" role="group" aria-label="Clip length">
-            {#each steps as s (s.v)}<button class="btn small" aria-pressed={every === s.v} onclick={() => (every = s.v)}>{s.n}</button>{/each}
-          </div>
-        {:else}
-          <label>Fewer cuts or more
-            <input type="range" min="0" max="1" step="0.01" bind:value={sensitivity} />
-          </label>
-        {/if}
-        <button class="btn" class:main={!clips.length} disabled={cuts.length < 2} onclick={cutNow}>Cut into {plural(Math.max(0, cuts.length - 1), 'clip')}</button>
-        {#if clips.length}<p class="quiet small">This replaces the clips that are there now.</p>{/if}
+        <div class="shift">
+          <span class="grow">Move grid, ms</span>
+          {#each [-10, -1, 1, 10] as ms (ms)}<button class="btn small num" aria-label="Move the grid {ms} milliseconds" onclick={() => nudge(ms)}>{ms > 0 ? '+' : '−'}{Math.abs(ms)}</button>{/each}
+        </div>
+        <button class="btn small" title="Lines the grid up with the playhead" onclick={() => { p.offset = cursor % (beat * 4); app.commit(); }}>Start bar 1 at the playhead</button>
       </section>
 
       <section class="panel clips">
@@ -263,7 +251,14 @@
             {/each}
           </ul>
         {:else}
-          <p class="quiet">Cut the song automatically, or drag across the waveform to pick a part and make a clip from it.</p>
+          <p class="quiet">
+            {#if mark === undefined}
+              Click the waveform where the first clip should start. Clicks land on the grid lines. Hold Alt to cut anywhere.
+            {:else}
+              Now click where it should end. Every click after that makes the next clip.
+            {/if}
+          </p>
+          <p class="quiet">You can also press <kbd>C</kbd> along with the song while it plays. Right-click a cut to remove it, or drag it to move it.</p>
         {/if}
       </section>
 
@@ -294,8 +289,12 @@
   .lower { display: flex; gap: 14px; flex: 1; min-height: 246px; }
   .panel { background: var(--panel); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
   .panel:first-child { width: 310px; flex: none; }
-  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 6px; }
-  .steps .btn { padding-inline: 4px; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px 6px; }
+  .grid .btn { padding-inline: 4px; gap: 6px; }
+  .grid i { width: 4px; height: 15px; border-radius: 2px; background: var(--line); }
+  .grid [aria-pressed='true'] i { background: currentColor; }
+  .shift { display: flex; align-items: center; gap: 5px; font-weight: 600; }
+  .shift .btn { padding-inline: 8px; }
   .small { font-size: 14px; }
   .clips { flex: 1; min-width: 0; }
   .clips ul { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; flex: 1; min-height: 0; padding: 3px; }

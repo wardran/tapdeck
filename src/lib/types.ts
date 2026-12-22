@@ -95,6 +95,8 @@ export interface Settings {
   legends: 'letters' | 'names';
   glow: number;
   soft: boolean;
+  /** Parts per beat on the Chop grid. */
+  divisor: number;
   /** Copy the lights to the real keyboard. */
   keylights: boolean;
   keyBrightness: number;

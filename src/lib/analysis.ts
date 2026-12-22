@@ -224,44 +224,37 @@ function smoothed(v: Float32Array): Float32Array {
   return out;
 }
 
-/** Times where new sounds start. sensitivity runs from 0 (only big hits) to 1. */
-export function findHits(a: Analysis, sensitivity: number, from: number, to: number): number[] {
-  const { hop, onset } = a;
-  const start = Math.max(3, Math.floor(from / hop));
-  const end = Math.min(onset.length - 3, Math.ceil(to / hop));
-  let peak = 0;
-  for (let i = start; i < end; i++) peak = Math.max(peak, onset[i]);
-  const floor = peak * (0.5 - 0.44 * sensitivity);
-  const gap = Math.round((0.3 - 0.22 * sensitivity) / hop);
-  const hits: number[] = [];
-  let last = -Infinity;
-  for (let i = start; i < end; i++) {
-    const v = onset[i];
-    if (v < floor || v < onset[i - 1] || v <= onset[i + 1] || i - last < gap) continue;
-    hits.push(Math.max(from, (i - 1.5) * hop));
-    last = i;
+function tone(a: Analysis, start: number, end: number): number {
+  let lo = 1e-7;
+  let hi = 1e-7;
+  const last = Math.min(a.low.length, Math.ceil(end / a.hop));
+  for (let i = Math.floor(start / a.hop); i < last; i++) {
+    lo += a.low[i];
+    hi += a.high[i];
   }
-  return hits;
+  return Math.log(hi / lo);
 }
 
-/** Colours clips by how they sound: deep ones warm, bright ones cool. */
-export function colorClips(a: Analysis | undefined, spans: { start: number; end: number }[]): number[] {
-  if (!a) return spans.map((_, i) => CLIP_RAMP[i % CLIP_RAMP.length]);
-  const tone = spans.map(({ start, end }) => {
-    let lo = 1e-7;
-    let hi = 1e-7;
-    const last = Math.min(a.low.length, Math.ceil(end / a.hop));
-    for (let i = Math.floor(start / a.hop); i < last; i++) {
-      lo += a.low[i];
-      hi += a.high[i];
+const scales = new WeakMap<Analysis, number[]>();
+
+/**
+ * Colours a clip by how it sounds next to the rest of the song: deep ones warm,
+ * bright ones cool. `beside` is the colour of the clip before it, which is avoided.
+ */
+export function colorOf(a: Analysis | undefined, start: number, end: number, beside = -1): number {
+  let at = 0;
+  if (a) {
+    let scale = scales.get(a);
+    if (!scale) {
+      const total = a.low.length * a.hop;
+      scale = Array.from({ length: 200 }, (_, i) => tone(a, (i / 200) * total, (i / 200) * total + 0.4)).sort((x, y) => x - y);
+      scales.set(a, scale);
     }
-    return Math.log(hi / lo);
-  });
-  const sorted = [...tone].sort((x, y) => x - y);
-  return tone.map((t) => {
-    const rank = sorted.indexOf(t) / Math.max(1, sorted.length - 1);
-    return CLIP_RAMP[clamp(Math.floor(rank * CLIP_RAMP.length), 0, CLIP_RAMP.length - 1)];
-  });
+    const t = tone(a, start, end);
+    at = clamp(Math.floor((scale.filter((v) => v < t).length / scale.length) * CLIP_RAMP.length), 0, CLIP_RAMP.length - 1);
+  }
+  if (CLIP_RAMP[at] === beside) at = (at + 1) % CLIP_RAMP.length;
+  return CLIP_RAMP[at];
 }
 
 /** Lowest and highest sample per block, for drawing. */
