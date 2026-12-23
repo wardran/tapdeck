@@ -2,6 +2,11 @@
 
 The newest version's list is shown in the app when it offers the update. Keep it short and plain.
 
+## 0.12.1
+
+- The metronome keeps clicking while the song or a take plays, right on the beat. It used to go silent.
+- Its click is clearer, so you can hear it over loud songs.
+
 ## 0.12.0
 
 - Lights for more real keyboards: Wooting, Keychron and Lemokey with QMK, and any keyboard with Vial and a light under each key. Turn them on in Settings.
