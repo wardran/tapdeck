@@ -49,6 +49,9 @@ const USB_CODE: [u8; KEYS.len()] = [
     224, 227, 226, 44, 230, 0, 101, 228,
 ];
 pub const FRAME: usize = KEYS.len() * 3;
+/// Caps Lock, among `KEYS`. Tapdeck never plays on it, so it carries the resting
+/// light, for F keys, arrows and whatever else a keyboard has.
+pub const RESTING: usize = 28;
 
 /// Red, green and blue for each of `KEYS`.
 pub type Frame = [u8; FRAME];
@@ -61,6 +64,10 @@ pub trait Board: Send {
         FRAME_TIME
     }
     fn show(&mut self, frame: &Frame) -> Result<(), String>;
+    /// Whether an error can mean that the lights made the keyboard itself restart.
+    fn fragile(&self) -> bool {
+        false
+    }
     /// Called about once a second while nothing changes.
     fn idle(&mut self) -> Result<(), String> {
         Ok(())
@@ -205,11 +212,15 @@ fn run<F: FnMut() -> Result<Box<dyn Board>, String>>(link: Link, mut find: F) {
                 return;
             }
             Some(problem) => {
-                drop(board);
                 // Some Redragons are said to restart when they dislike a frame. Trying again
                 // and again would leave the user unable to type, so give up quickly.
+                // An app that closes or looks for devices does no harm, so wait for that one.
                 lost.retain(|t| t.elapsed() < Duration::from_secs(60));
-                lost.push(Instant::now());
+                let fragile = board.fragile();
+                if fragile {
+                    lost.push(Instant::now());
+                }
+                drop(board);
                 if lost.len() >= 3 {
                     set(&|s| {
                         *s = Status {
@@ -221,7 +232,7 @@ fn run<F: FnMut() -> Result<Box<dyn Board>, String>>(link: Link, mut find: F) {
                     return;
                 }
                 set(&|s| *s = Status { message: problem.clone(), ..Status::new(Phase::Looking) });
-                if pause(&link, Duration::from_millis(1500)) {
+                if pause(&link, Duration::from_millis(if fragile { 1500 } else { 300 })) {
                     return;
                 }
             }
@@ -346,10 +357,14 @@ mod tests {
         log: Arc<Mutex<Log>>,
         fail_after: Option<usize>,
         delay: Duration,
+        fragile: bool,
     }
     impl Board for Fake {
         fn name(&self) -> String {
             "Fake".into()
+        }
+        fn fragile(&self) -> bool {
+            self.fragile
         }
         fn show(&mut self, frame: &Frame) -> Result<(), String> {
             std::thread::sleep(self.delay);
@@ -374,7 +389,7 @@ mod tests {
         let log = Arc::new(Mutex::new(Log::default()));
         let l = KeyLights::default();
         let shared = log.clone();
-        l.start(move || Ok(Box::new(Fake { log: shared.clone(), fail_after: None, delay: Duration::from_millis(delay) })));
+        l.start(move || Ok(Box::new(Fake { log: shared.clone(), fail_after: None, delay: Duration::from_millis(delay), fragile: true })));
         (l, log)
     }
 
@@ -463,7 +478,7 @@ mod tests {
         let log = Arc::new(Mutex::new(Log::default()));
         let l = KeyLights::default();
         let shared = log.clone();
-        l.start(move || Ok(Box::new(Fake { log: shared.clone(), fail_after: Some(0), delay: Duration::ZERO })));
+        l.start(move || Ok(Box::new(Fake { log: shared.clone(), fail_after: Some(0), delay: Duration::ZERO, fragile: true })));
         for i in 0..80u8 {
             l.frame(&[i; FRAME]).unwrap();
             std::thread::sleep(Duration::from_millis(50));
@@ -472,5 +487,20 @@ mod tests {
         assert_eq!(log.lock().unwrap().frames.len(), 3);
         l.stop();
         assert_eq!(l.status().phase, Phase::Off);
+    }
+
+    #[test]
+    fn an_app_that_comes_and_goes_is_waited_for() {
+        let log = Arc::new(Mutex::new(Log::default()));
+        let l = KeyLights::default();
+        let shared = log.clone();
+        l.start(move || Ok(Box::new(Fake { log: shared.clone(), fail_after: Some(0), delay: Duration::ZERO, fragile: false })));
+        for i in 0..100u8 {
+            l.frame(&[i; FRAME]).unwrap();
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_ne!(l.status().phase, Phase::Failed);
+        assert!(log.lock().unwrap().frames.len() > 3);
+        l.stop();
     }
 }

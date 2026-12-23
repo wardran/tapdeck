@@ -26,7 +26,7 @@ use hidapi::HidApi;
 
 use super::{
     hid::{self, Port, Usb},
-    Board, Frame, KEYS,
+    Board, Frame, KEYS, RESTING,
 };
 
 const VID: u16 = 0x258a;
@@ -98,15 +98,12 @@ fn correct(v: u8, gain: f32) -> u8 {
     ((v as f32 / 255.0).powf(1.9) * gain * 255.0).round() as u8
 }
 
-/// Caps Lock, among `KEYS`.
-const CAPS: usize = 28;
-
 pub fn picture(frame: &Frame) -> [u8; LIVE_LEN] {
     let mut out = [0; LIVE_LEN];
     out[..4].copy_from_slice(&[LIVE, 0x0a, 0x7a, 0x01]);
     let colour = |rgb: &[u8]| [correct(rgb[0], 1.0), correct(rgb[1], 0.9), correct(rgb[2], 0.7)];
-    // Arrows, F keys and the like get the light of a key Tapdeck never plays on.
-    let quiet = colour(&frame[CAPS * 3..CAPS * 3 + 3]);
+    // Arrows, F keys and the like.
+    let quiet = colour(&frame[RESTING * 3..RESTING * 3 + 3]);
     for slot in out[4..4 + SLOTS * 3].chunks_exact_mut(3) {
         slot.copy_from_slice(&quiet);
     }
@@ -128,6 +125,10 @@ pub fn picture(frame: &Frame) -> [u8; LIVE_LEN] {
 impl<P: Port> Board for Redragon<P> {
     fn name(&self) -> String {
         "Redragon keyboard".into()
+    }
+
+    fn fragile(&self) -> bool {
+        true
     }
 
     fn show(&mut self, frame: &Frame) -> Result<(), String> {
@@ -280,7 +281,7 @@ mod tests {
         assert_eq!((p[6], p[9]), (179, 179));
         assert_eq!(p[4..].iter().filter(|b| **b > 0).count(), 4);
         assert_eq!(SLOT.iter().collect::<HashSet<_>>().len(), KEYS.len());
-        assert_eq!(KEYS[CAPS], "CapsLock");
+        assert_eq!(KEYS[RESTING], "CapsLock");
     }
 
     #[test]

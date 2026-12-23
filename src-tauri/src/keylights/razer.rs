@@ -1,11 +1,11 @@
 //! Razer keyboards, through the Chroma service that comes with Razer Synapse.
 //! Uses Razer's published REST interface.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use super::{http::Local, Board, Frame, KEYS};
+use super::{http::Local, Board, Frame, KEYS, RESTING};
 
 const PORT: u16 = 54235;
 const ROWS: usize = 6;
@@ -20,13 +20,14 @@ const PLACE: [u16; KEYS.len()] = [
     0x0401, 0x0403, 0x0404, 0x0405, 0x0406, 0x0407, 0x0408, 0x0409, 0x040a, 0x040b, 0x040c, 0x040e,
     0x0501, 0x0502, 0x0503, 0x0507, 0x050b, 0x050c, 0x050d, 0x050e,
 ];
-/// Caps Lock, among `KEYS`: never played, so it carries the resting light.
-const CAPS: usize = 28;
+/// Synapse drops an app it hasn't heard this from for 15 seconds.
+const HEARTBEAT: Duration = Duration::from_secs(1);
 
 pub struct Razer {
     http: Local,
     path: String,
     last: Option<Value>,
+    beat: Instant,
 }
 
 impl Razer {
@@ -46,7 +47,7 @@ impl Razer {
             .call("POST", "/razer/chromasdk", Some(&hello))
             .map_err(|_| "Razer's lighting service isn't running. Open Razer Synapse, with Chroma Connect turned on.")?;
         let (port, path) = reply["uri"].as_str().and_then(local).ok_or("Razer Synapse didn't let Tapdeck use the lights.")?;
-        Ok(Self { http: Local::new(port), path, last: None })
+        Ok(Self { http: Local::new(port), path, last: None, beat: Instant::now() })
     }
 
     fn put(&mut self, what: &str, body: Option<&Value>) -> Result<(), String> {
@@ -55,6 +56,11 @@ impl Razer {
             Ok((200, _)) => Ok(()),
             _ => Err("Razer Synapse stopped answering.".into()),
         }
+    }
+
+    fn heartbeat(&mut self) -> Result<(), String> {
+        self.beat = Instant::now();
+        self.put("heartbeat", None)
     }
 }
 
@@ -69,7 +75,7 @@ fn local(uri: &str) -> Option<(u16, String)> {
 
 fn effect(frame: &Frame) -> Value {
     let colour = |key: usize| frame[key * 3] as u32 | (frame[key * 3 + 1] as u32) << 8 | (frame[key * 3 + 2] as u32) << 16;
-    let mut grid = [[colour(CAPS); COLUMNS]; ROWS];
+    let mut grid = [[colour(RESTING); COLUMNS]; ROWS];
     for (key, at) in PLACE.iter().enumerate() {
         grid[(at >> 8) as usize][(at & 0xff) as usize] = colour(key);
     }
@@ -89,13 +95,17 @@ impl Board for Razer {
         let e = effect(frame);
         self.put("keyboard", Some(&e))?;
         self.last = Some(e);
+        // Someone can play for minutes without a quiet moment.
+        if self.beat.elapsed() >= HEARTBEAT {
+            self.heartbeat()?;
+        }
         Ok(())
     }
 
-    /// Synapse drops apps that go quiet. It can also miss the first picture while it
-    /// is still getting ready, so the current one goes along.
+    /// Synapse can miss the first picture while it is still getting ready, so the
+    /// current one goes along.
     fn idle(&mut self) -> Result<(), String> {
-        self.put("heartbeat", None)?;
+        self.heartbeat()?;
         match self.last.clone() {
             Some(e) => self.put("keyboard", Some(&e)),
             None => Ok(()),
@@ -145,7 +155,19 @@ mod tests {
         k.finish().unwrap();
         assert_eq!(seen.recv().unwrap().0, "DELETE");
         assert_eq!(PLACE.iter().collect::<HashSet<_>>().len(), KEYS.len());
-        assert_eq!(KEYS[CAPS], "CapsLock");
+    }
+
+    #[test]
+    fn stays_connected_while_the_lights_never_rest() {
+        static AT: OnceLock<u16> = OnceLock::new();
+        let (port, seen) = stub::serve(|_, _| stub::ok(&format!("{{\"result\":0,\"uri\":\"http://localhost:{}/chromasdk\"}}", AT.get().unwrap())));
+        AT.set(port).unwrap();
+        let mut k = Razer::at(port).unwrap();
+        for i in 0..24 {
+            k.show(&[i; super::super::FRAME]).unwrap();
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert_eq!(seen.try_iter().filter(|(_, p, _)| p == "/chromasdk/heartbeat").count(), 2);
     }
 
     #[test]

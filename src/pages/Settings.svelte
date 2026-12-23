@@ -112,6 +112,8 @@
           <label>Light under resting keys
             <input type="range" min="0" max="0.6" step="0.01" value={s.keyBase} oninput={(e) => { set('keyBase', e.currentTarget.valueAsNumber); keylights.rest(); }} />
           </label>
+        {:else if keylights.status.phase === 'failed'}
+          <p class="state">{light}</p>
         {/if}
       {:else}
         <p class="quiet">The desktop app can copy the lights to an RGB keyboard. A browser can't.</p>

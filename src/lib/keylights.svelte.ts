@@ -56,13 +56,17 @@ class KeyLights {
 
   private async refresh() {
     const s = await invoke<Status>('keylights_status');
-    if (s.phase === 'failed' && this.status.phase !== 'failed') app.toast(s.message, true);
     this.status = s;
-    if (s.phase === 'failed') clearInterval(this.poll);
+    if (s.phase !== 'failed') return;
+    clearInterval(this.poll);
+    app.toast(s.message, true);
+    // Off for good, or the keyboard would drop out again every time Tapdeck opens.
+    app.settings.keylights = false;
+    app.saveSettings();
   }
 
   get active() {
-    return desktop && app.settings.keylights && this.status.phase !== 'failed';
+    return desktop && app.settings.keylights;
   }
 
   /** Shows one frame from the on-screen keyboard. */

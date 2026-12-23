@@ -11,7 +11,7 @@ use hidapi::HidApi;
 
 use super::{
     hid::{self, get, put, Port, Report},
-    Board, Frame, USB_CODE,
+    Board, Frame, RESTING, USB_CODE,
 };
 
 const PAGE: u16 = 0x59;
@@ -34,6 +34,7 @@ const MOST_LAMPS: u32 = 1000;
 
 struct Lamp {
     id: u32,
+    /// Which of `KEYS` it shows.
     key: usize,
     /// Highest value for red, green and blue.
     top: [u32; 3],
@@ -47,7 +48,10 @@ struct Reports {
 pub struct LampArray<P: Port> {
     port: P,
     name: String,
+    /// Those of `KEYS` come first. The others only ever show the resting light.
     lamps: Vec<Lamp>,
+    keys: usize,
+    rest: Option<[u8; 3]>,
     reports: Reports,
     pace: Duration,
 }
@@ -75,7 +79,7 @@ impl<P: Port> LampArray<P> {
         let pace = Duration::from_micros(one(&about.1, &bytes, MIN_INTERVAL) as u64)
             .clamp(super::FRAME_TIME, Duration::from_millis(200));
 
-        let mut lamps = Vec::new();
+        let (mut lamps, mut others) = (Vec::new(), Vec::new());
         for id in 0..count {
             let mut question = vec![0; ask.1.len];
             question[0] = ask.0;
@@ -86,18 +90,23 @@ impl<P: Port> LampArray<P> {
                 continue;
             }
             let binding = one(&answer.1, &bytes, INPUT_BINDING);
-            let Some(key) = USB_CODE.iter().position(|c| *c as u32 == binding && binding != 0) else { continue };
+            let key = USB_CODE.iter().position(|c| *c as u32 == binding && binding != 0);
             let top = [0, 1, 2].map(|c| match one(&answer.1, &bytes, RED_LEVELS + c) {
                 // Eight bits can't say 256, so 255 stands for the full range.
                 n @ 2..=254 => n - 1,
                 _ => 255,
             });
-            lamps.push(Lamp { id, key, top });
+            match key {
+                Some(key) => lamps.push(Lamp { id, key, top }),
+                None => others.push(Lamp { id, key: RESTING, top }),
+            }
         }
-        if lamps.len() < 20 {
+        let keys = lamps.len();
+        if keys < 20 {
             return Ok(None);
         }
-        let mut me = Self { port, name, lamps, reports: Reports { control, update }, pace };
+        lamps.append(&mut others);
+        let mut me = Self { port, name, lamps, keys, rest: None, reports: Reports { control, update }, pace };
         me.autonomous(false)?;
         Ok(Some(me))
     }
@@ -123,11 +132,18 @@ impl<P: Port> Board for LampArray<P> {
         self.pace
     }
 
+    fn fragile(&self) -> bool {
+        true
+    }
+
     fn show(&mut self, frame: &Frame) -> Result<(), String> {
         let (id, r) = &self.reports.update;
         let ids: Vec<_> = r.all(LAMP_ID).collect();
         let channels: Vec<Vec<_>> = (RED..=INTENSITY).map(|u| r.all(u).collect()).collect();
-        let batches = self.lamps.chunks(ids.len());
+        // The keyboard remembers, so the others only need telling when their light changes.
+        let rest = [0, 1, 2].map(|c| frame[RESTING * 3 + c]);
+        let lamps = if self.rest == Some(rest) { &self.lamps[..self.keys] } else { &self.lamps[..] };
+        let batches = lamps.chunks(ids.len());
         let last = batches.len() - 1;
         for (n, lamps) in batches.enumerate() {
             let mut b = vec![0; r.len];
@@ -152,6 +168,7 @@ impl<P: Port> Board for LampArray<P> {
             }
             self.port.send(&b).map_err(|e| format!("{} stopped answering ({e}).", self.name))?;
         }
+        self.rest = Some(rest);
         Ok(())
     }
 
@@ -297,16 +314,22 @@ mod tests {
         assert_eq!(*port.own.lock().unwrap(), Some(0), "takes over");
         assert_eq!(k.pace(), Duration::from_millis(40));
 
-        let mut frame = [0; super::super::FRAME];
+        let mut frame = [51; super::super::FRAME];
         let g = KEYS.iter().position(|k| *k == "KeyG").unwrap();
         frame[g * 3..g * 3 + 3].copy_from_slice(&[255, 100, 255]);
         k.show(&frame).unwrap();
-        let lit = port.lit.lock().unwrap().clone();
-        // 60 keys: Fn has no code, and the light bar is left alone.
-        assert_eq!(lit.len(), 60);
+        let lit = std::mem::take(&mut *port.lit.lock().unwrap());
+        assert_eq!(lit.len(), 70, "the first picture reaches every light");
         assert_eq!(lit[&(g as u16)], [255, 100, 15, 255]);
-        assert_eq!(lit.values().filter(|c| c[..3] != [0; 3]).count(), 1);
+        assert_eq!(lit.values().filter(|c| **c == [51, 51, 3, 255]).count(), 69, "the light bar rests as well");
         assert_eq!(*port.shown.lock().unwrap(), 1, "shown once per frame");
+
+        // 60 keys: Fn has no code, so it rests with the light bar, and that hasn't changed.
+        frame[g * 3] = 0;
+        k.show(&frame).unwrap();
+        assert_eq!(std::mem::take(&mut *port.lit.lock().unwrap()).len(), 60);
+        k.show(&[9; super::super::FRAME]).unwrap();
+        assert_eq!(port.lit.lock().unwrap().len(), 70);
 
         k.finish().unwrap();
         assert_eq!(*port.own.lock().unwrap(), Some(1), "gives it back");

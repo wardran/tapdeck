@@ -47,7 +47,8 @@ The README has a table of the main files. In short:
 ## Careful
 
 - Keyboard lights: never write a keyboard's stored lighting more than once to put it back. That storage wears out. Send nothing to a device that hasn't been identified.
-- None of the light routes has been tried on real hardware yet, only on pretend keyboards.
+- None of the light routes has been tried on real hardware yet. The OpenRGB route was tested with the real OpenRGB program, 0.9 and 1.1, and its built-in pretend keyboards: `"DebugDevices": {"devices": [{"type": "keyboard", "keyboard": true}]}` in `OpenRGB.json`. The others were only checked against their documentation and stand-ins.
+- A light route is given up after three errors in a minute only if it's `fragile`, meaning straight over USB, where the lights may have made the keyboard restart. Lighting apps come and go, so those are always tried again.
 - The Attack Shark X68 HE was considered and dropped: it can't light single keys live.
 - The page runs under the content security policy in `tauri.conf.json`. The stem splitter needs `wasm-unsafe-eval` and blob workers.
 - Audio of removed songs and stems is deleted only when undo can't bring it back: when a project opens or closes (`app.tidy`).

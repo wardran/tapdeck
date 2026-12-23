@@ -51,7 +51,7 @@ Pick your keyboard in the list, or leave it on Find it for me.
 
 When you turn the switch off or close Tapdeck, the keyboard gets its own lighting back. With OpenRGB it is left on an even light. If Tapdeck is ever cut off and a Redragon's lights stay frozen, open and close Tapdeck once, or unplug the keyboard for a moment.
 
-The Redragon protocol was worked out by owners, not published by Redragon, so this comes without any promise from them. One owner reports that live lighting can make some of these keyboards restart. If yours drops out three times in a minute, Tapdeck switches the lights off by itself.
+The Redragon protocol was worked out by owners, not published by Redragon, so this comes without any promise from them. One owner reports that live lighting can make some of these keyboards restart. If yours drops out three times in a minute, Tapdeck switches the lights off by itself, and they stay off until you turn them on again.
 
 On Linux, your user needs permission to reach the keyboard. Save this line as `/etc/udev/rules.d/70-k617.rules`, then unplug the keyboard and plug it back in:
 

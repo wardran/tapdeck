@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-use super::{Board, Frame, KEYS};
+use super::{Board, Frame, KEYS, RESTING};
 
 pub const ADDRESS: &str = "127.0.0.1:6742";
 
@@ -21,19 +21,23 @@ const CUSTOM_MODE: u32 = 1100;
 
 /// OpenRGB speaks every version up to its own. Three has all this needs.
 const VERSION: u32 = 3;
+/// The kinds of device that have keys.
 const KEYBOARD: i32 = 5;
+const LAPTOP: i32 = 19;
 const TOO_BIG: usize = 8 << 20;
 
 struct Keyboard {
     id: u32,
     name: String,
-    /// For each light, which of `KEYS` it belongs to.
-    leds: Vec<Option<usize>>,
+    /// For each light, which of `KEYS` it shows.
+    leds: Vec<usize>,
 }
 
 pub struct OpenRgb {
     stream: TcpStream,
     keyboards: Vec<Keyboard>,
+    /// The device list changed, so the ids may belong to something else now.
+    stale: bool,
 }
 
 impl OpenRgb {
@@ -45,7 +49,7 @@ impl OpenRgb {
         let wait = Some(Duration::from_secs(3));
         let _ = stream.set_nodelay(true);
         stream.set_read_timeout(wait).and_then(|_| stream.set_write_timeout(wait)).map_err(|e| e.to_string())?;
-        let mut me = Self { stream, keyboards: Vec::new() };
+        let mut me = Self { stream, keyboards: Vec::new(), stale: false };
 
         me.send(0, CLIENT_NAME, b"Tapdeck\0")?;
         me.send(0, PROTOCOL_VERSION, &VERSION.to_le_bytes())?;
@@ -92,34 +96,34 @@ impl OpenRgb {
         Ok((u32_of(&head[8..12])?, data))
     }
 
-    /// The answer to a request. News the server sends in between is skipped.
+    /// The answer to a request. Other news the server sends in between is skipped.
     fn reply(&mut self, id: u32) -> Result<Vec<u8>, String> {
         for _ in 0..50 {
             let (got, data) = self.packet()?;
             if got == id {
                 return Ok(data);
             }
+            self.stale |= got == DEVICES_CHANGED;
         }
         Err("OpenRGB stopped answering.".into())
     }
 
-    /// Reads any news waiting. If the device list changed, the ids are out of date.
+    /// Reads any news waiting. Fails if the device list changed, to look again.
     fn check_news(&mut self) -> Result<(), String> {
-        loop {
+        while !self.stale {
             self.stream.set_nonblocking(true).map_err(|e| e.to_string())?;
             let waiting = self.stream.peek(&mut [0; 1]);
             self.stream.set_nonblocking(false).map_err(|e| e.to_string())?;
             match waiting {
                 Ok(0) => return Err("OpenRGB was closed.".into()),
                 Ok(_) => {
-                    if self.packet()?.0 == DEVICES_CHANGED {
-                        return Err("The list of devices in OpenRGB changed.".into());
-                    }
+                    self.stale = self.packet()?.0 == DEVICES_CHANGED;
                 }
                 Err(e) if e.kind() == ErrorKind::WouldBlock => return Ok(()),
                 Err(_) => return Err("OpenRGB was closed.".into()),
             }
         }
+        Err("The list of devices in OpenRGB changed.".into())
     }
 }
 
@@ -137,14 +141,18 @@ impl Board for OpenRgb {
             let mut data = Vec::with_capacity(size);
             data.extend((size as u32).to_le_bytes());
             data.extend((k.leds.len() as u16).to_le_bytes());
-            for led in &k.leds {
-                let c = led.map_or([0; 3], |key| [frame[key * 3], frame[key * 3 + 1], frame[key * 3 + 2]]);
-                data.extend([c[0], c[1], c[2], 0]);
+            for key in &k.leds {
+                data.extend([frame[key * 3], frame[key * 3 + 1], frame[key * 3 + 2], 0]);
             }
             let id = k.id;
             self.send(id, UPDATE_LEDS, &data)?;
         }
         Ok(())
+    }
+
+    /// OpenRGB forgets the lights when it looks for devices again.
+    fn idle(&mut self) -> Result<(), String> {
+        self.check_news()
     }
 
     fn finish(&mut self) -> Result<(), String> {
@@ -205,13 +213,31 @@ fn parse(id: u32, data: &[u8], version: u32) -> Option<Option<Keyboard>> {
         let matrix = r.u16()?;
         r.take(matrix)?;
     }
-    let mut leds = Vec::new();
+    let mut names = Vec::new();
     for _ in 0..r.u16()? {
-        leds.push(key_named(&r.text()?));
+        names.push(r.text()?);
         r.take(4)?;
     }
-    let useful = kind == KEYBOARD && leds.iter().flatten().count() >= 20;
+    let has = |n: &str| names.iter().any(|x| x == n);
+    let japanese = has("Key: @") && !has("Key: =");
+    let keys: Vec<_> = names.iter().map(|n| if japanese { key_on_japanese(n) } else { key_named(n) }).collect();
+    let useful = matches!(kind, KEYBOARD | LAPTOP) && keys.iter().flatten().count() >= 20;
+    let leds = keys.into_iter().map(|k| k.unwrap_or(RESTING)).collect();
     Some(useful.then_some(Keyboard { id, name, leds }))
+}
+
+/// Names go by the place on a US keyboard, whatever is printed on the key. The
+/// Japanese editions of some SteelSeries, Roccat and Lenovo models are different.
+fn key_on_japanese(led: &str) -> Option<usize> {
+    let code = match led {
+        "Key: ^" => "Equal",
+        "Key: @" => "BracketLeft",
+        "Key: [" => "BracketRight",
+        "Key: :" => "Quote",
+        "Key: ]" => "Backslash",
+        _ => return key_named(led),
+    };
+    KEYS.iter().position(|k| *k == code)
 }
 
 /// OpenRGB calls keys things like "Key: A" and "Key: Left Shift".
@@ -365,7 +391,7 @@ mod tests {
         let (addr, seen, change) = server();
         let mut o = OpenRgb::connect(&addr).unwrap();
         assert_eq!(o.name(), "Board (through OpenRGB)");
-        let mut frame = [0; super::super::FRAME];
+        let mut frame = [7; super::super::FRAME];
         let g = KEYS.iter().position(|k| *k == "KeyG").unwrap();
         frame[g * 3..g * 3 + 3].copy_from_slice(&[10, 20, 30]);
         o.show(&frame).unwrap();
@@ -378,11 +404,13 @@ mod tests {
         assert_eq!(d.len(), 6 + names().len() * 4);
         assert_eq!(u32_of(&d).unwrap() as usize, d.len());
         assert_eq!(d[6 + 6 * 4..6 + 7 * 4], [10, 20, 30, 0]);
-        assert_eq!(d[6..].iter().filter(|b| **b > 0).count(), 3);
+        // F1 and the logo rest with the other keys.
+        assert_eq!(d[6..].chunks_exact(4).filter(|c| **c == [7, 7, 7, 0]).count(), names().len() - 1);
 
+        assert!(o.idle().is_ok());
         change.send(()).unwrap();
         thread::sleep(Duration::from_millis(100));
-        assert!(o.show(&frame).is_err(), "must look again when devices change");
+        assert!(o.idle().is_err() && o.show(&frame).is_err(), "must look again when devices change");
     }
 
     #[test]
@@ -396,6 +424,52 @@ mod tests {
         assert_eq!(at("Key: F1"), None);
         assert_eq!(at("Logo"), None);
         assert_eq!(at(""), None);
+    }
+
+    #[test]
+    fn a_change_while_connecting_is_not_missed() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap().to_string();
+        thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let names = names();
+            let leds: Vec<&str> = names.iter().map(String::as_str).collect();
+            while let Some((dev, id, _)) = packet(&mut s) {
+                match id {
+                    PROTOCOL_VERSION => answer(&mut s, 0, id, &4u32.to_le_bytes()),
+                    CONTROLLER_COUNT => answer(&mut s, 0, id, &1u32.to_le_bytes()),
+                    CONTROLLER_DATA => {
+                        answer(&mut s, 0, DEVICES_CHANGED, &[]);
+                        answer(&mut s, dev, id, &controller(5, "Board", &leds));
+                    }
+                    _ => {}
+                }
+            }
+        });
+        assert!(OpenRgb::connect(&addr).unwrap().show(&[1; super::super::FRAME]).is_err());
+    }
+
+    #[test]
+    fn laptops_count_and_other_devices_do_not() {
+        let names = names();
+        let leds: Vec<&str> = names.iter().map(String::as_str).collect();
+        let found = |kind| parse(0, &controller(kind, "X", &leds), 3).unwrap().is_some();
+        assert!(found(KEYBOARD) && found(LAPTOP));
+        assert!(!found(2) && !found(6));
+    }
+
+    #[test]
+    fn japanese_keyboards_name_some_keys_by_what_they_type() {
+        let mut names = names();
+        names.extend(["Key: ^", "Key: @", "Key: [", "Key: :", "Key: ]"].map(String::from));
+        let at = |names: &[String]| {
+            let leds: Vec<&str> = names.iter().map(String::as_str).collect();
+            let k = parse(0, &controller(5, "X", &leds), 3).unwrap().unwrap();
+            k.leds[k.leds.len() - 5..].iter().map(|k| KEYS[*k]).collect::<Vec<_>>()
+        };
+        assert_eq!(at(&names), ["Equal", "BracketLeft", "BracketRight", "Quote", "Backslash"]);
+        names.insert(0, "Key: =".into());
+        assert_eq!(at(&names), ["CapsLock", "CapsLock", "BracketLeft", "CapsLock", "BracketRight"]);
     }
 
     #[test]

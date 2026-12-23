@@ -60,6 +60,7 @@ pub fn feature_reports(descriptor: &[u8]) -> HashMap<u8, Report> {
     let mut ends: HashMap<u8, usize> = HashMap::new();
     let (mut id, mut size, mut count) = (0u8, 0usize, 0usize);
     let mut usages: Vec<u16> = Vec::new();
+    let mut first = 0u16;
     let mut stack = Vec::new();
     let mut i = 0;
     while i < descriptor.len() {
@@ -79,6 +80,9 @@ pub fn feature_reports(descriptor: &[u8]) -> HashMap<u8, Report> {
             0xa4 => stack.push((id, size, count)),
             0xb4 => (id, size, count) = stack.pop().unwrap_or((id, size, count)),
             0x08 => usages.push(value as u16),
+            // From this usage up to that one.
+            0x18 => first = value as u16,
+            0x28 => usages.extend((first..=value as u16).take(1024)),
             0xb0 => {
                 let end = ends.entry(id).or_insert(8);
                 let report = out.entry(id).or_default();
@@ -179,8 +183,18 @@ mod tests {
     }
 
     #[test]
+    fn usages_can_be_given_one_by_one_or_as_a_range() {
+        let one_by_one = [0x85, 4, 0x09, 0x51, 0x09, 0x52, 0x09, 0x53, 0x75, 8, 0x95, 3, 0xb1, 2];
+        let range = [0x85, 4, 0x19, 0x51, 0x29, 0x53, 0x75, 8, 0x95, 3, 0xb1, 2];
+        let r = feature_reports(&range);
+        assert_eq!(r, feature_reports(&one_by_one));
+        assert_eq!(r[&4].all(0x53).next(), Some(&Field { usage: 0x53, at: 24, bits: 8 }));
+    }
+
+    #[test]
     fn junk_does_not_crash_or_fill_memory() {
         feature_reports(&[0xfe, 0xff, 0xb7, 0xff]);
+        feature_reports(&[0x19, 0, 0x2a, 0xff, 0xff, 0x19, 9, 0x29, 1, 0x95, 1, 0xb1, 2]);
         let r = feature_reports(&[0x09, 1, 0x77, 0xff, 0xff, 0xff, 0xff, 0x97, 0xff, 0xff, 0xff, 0xff, 0xb1, 2, 0xb1, 2]);
         assert!(r[&0].fields.len() <= 8192);
     }
