@@ -2,6 +2,10 @@
 
 The newest version's list is shown in the app when it offers the update. Keep it short and plain.
 
+## 0.10.1
+
+- The waveform in Chop glides along while the song plays, instead of jumping a page.
+
 ## 0.10.0
 
 - Snap a take to the beat. Choose Snap on it in Perform, and As played to go back.
