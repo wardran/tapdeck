@@ -212,7 +212,7 @@ export class Deck {
 class Engine {
   ctx = new AudioContext({ latencyHint: 'interactive' });
   buffers = new Map<string, AudioBuffer>();
-  private master = masterChain(this.ctx, 1);
+  readonly master = masterChain(this.ctx, 1);
   live = new Deck(this.ctx, this.master, this.buffers);
   tape = new Deck(this.ctx, this.master, this.buffers);
   private preview?: { from: number; to: number; at: number; speed: number; stop: () => void };
@@ -225,6 +225,11 @@ class Engine {
   /** Browsers start audio suspended until the first click or key. */
   wake() {
     if (this.ctx.state !== 'running') void this.ctx.resume();
+  }
+
+  /** Seconds between the audio clock and the ear. */
+  get lag() {
+    return this.ctx.outputLatency || this.ctx.baseLatency;
   }
 
   /** Milliseconds between a press and the sound, as far as the system reports it. */
@@ -354,7 +359,7 @@ class Engine {
   get position(): number | undefined {
     const p = this.preview;
     if (!p) return;
-    const heard = this.ctx.currentTime - (this.ctx.outputLatency || this.ctx.baseLatency);
+    const heard = this.ctx.currentTime - this.lag;
     return Math.min(p.to, p.from + Math.max(0, heard - p.at) * p.speed);
   }
 }

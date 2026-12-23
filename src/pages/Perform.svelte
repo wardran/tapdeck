@@ -6,6 +6,8 @@
   import NoProject from '../components/NoProject.svelte';
   import { player } from '../lib/player.svelte';
   import { CHAINS } from '../lib/keys';
+  import { metronome } from '../lib/metronome.svelte';
+  import { SNAPS } from '../lib/snap';
   import { app } from '../lib/state.svelte';
   import { canExport, desktop } from '../lib/storage';
   import type { Take } from '../lib/types';
@@ -15,6 +17,8 @@
   const takes = $derived<Take[]>([...(player.song ? [player.song] : []), ...(p?.takes ?? [])]);
   const mapped = $derived(p?.chains.some((c) => Object.keys(c).length));
   let elapsed = $state(0);
+  /** The take whose snap choices are open. */
+  let snapping = $state<string>();
 
   $effect(() => {
     if (!player.recording) return;
@@ -35,6 +39,21 @@
     app.toast(`Deleted "${take.name}". Undo brings it back.`);
   }
 
+  /** Changes how a take snaps, and plays it so the difference can be heard. */
+  function snap(take: Take, lines?: number) {
+    take.snap = lines;
+    app.commit();
+    if (!player.recording) player.playTake(take);
+  }
+
+  /** Brings a whole take into view. Moves only the row. */
+  function reveal(el: Element) {
+    const card = el.closest('li')!;
+    const row = card.parentElement!;
+    const over = card.getBoundingClientRect().right - row.getBoundingClientRect().right;
+    if (over > 0) row.scrollLeft += over + 4;
+  }
+
   async function fullscreen(on: boolean) {
     app.full = on;
     try {
@@ -53,6 +72,7 @@
     return () => {
       document.removeEventListener('fullscreenchange', changed);
       if (app.full) void fullscreen(false);
+      metronome.off();
     };
   });
 
@@ -80,6 +100,9 @@
         <button class="btn rec" disabled={!mapped} onclick={() => player.record()}><i></i>Record <kbd>Enter</kbd></button>
       {/if}
       <button class="btn" aria-pressed={player.showHint} disabled={!player.song} onclick={() => { player.showHint = !player.showHint; player.updateHint(); }}>Show the next key</button>
+      <button class="btn metro" aria-pressed={metronome.on} disabled={player.recording} title="Clicks at {Math.round(p.bpm * 100) / 100} BPM, the tempo from Chop. It isn't recorded" onclick={() => metronome.toggle()}>
+        Metronome <span aria-hidden="true">{#each [0, 1, 2, 3] as i}<i class:lit={metronome.beat === i}></i>{/each}</span>
+      </button>
       <span class="grow"></span>
       {#if p.numberRow === 'pads' || p.chains.length > CHAINS}<Chains line />{/if}
       <button class="btn" disabled={!app.canUndo || player.recording} onclick={() => app.undo()}>Undo</button>
@@ -109,9 +132,16 @@
             {/if}
             <span class="quiet num">{on ? `${time(player.position)} of ` : ''}{time(t.duration)}</span>
           </div>
-          {#if canExport}<button class="btn small flat" onclick={() => player.exportTake(t)}>Save as WAV</button>{/if}
-          {#if t.id !== 'song'}
-            <button class="btn small flat bad" onclick={() => remove(t)}>Delete</button>
+          {#if snapping === t.id}
+            <div class="seg" role="group" aria-label="Snap {t.name} to the beat" {@attach reveal}>
+              <button aria-pressed={!t.snap} onclick={() => snap(t)}>As played</button>
+              {#each SNAPS as n (n)}<button aria-pressed={t.snap === n} title={n === 1 ? 'To every beat' : `To ${n} lines a beat, like 1/${n} in Chop`} onclick={() => snap(t, n)}>1/{n}</button>{/each}
+            </div>
+            <button class="btn small" onclick={() => (snapping = undefined)}>Done</button>
+          {:else}
+            {#if t.id !== 'song'}<button class="btn small flat" title="Moves what you played onto the beat. You can always go back" onclick={() => (snapping = t.id)}>{t.snap ? `Snap 1/${t.snap}` : 'Snap'}</button>{/if}
+            {#if canExport}<button class="btn small flat" onclick={() => player.exportTake(t)}>Save as WAV</button>{/if}
+            {#if t.id !== 'song'}<button class="btn small flat bad" onclick={() => remove(t)}>Delete</button>{/if}
           {/if}
         </li>
       {/each}
@@ -127,10 +157,16 @@
   .rec i { width: 12px; height: 12px; border-radius: 50%; background: #ff2b48; }
   .rec.on { background: #ff2b48; color: #240007; }
   .rec.on i { background: #240007; border-radius: 3px; }
+  .metro span { display: flex; gap: 4px; }
+  .metro i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: 0.3; }
+  .metro i.lit { opacity: 1; }
+  /* It can't change while recording, but its beats have to stay easy to see. */
+  .metro:disabled[aria-pressed='true'] { opacity: 1; }
   .empty { position: absolute; display: grid; gap: 14px; justify-items: center; padding: 28px 40px; border-radius: 16px; background: var(--panel); }
   .takes { display: flex; gap: 12px; padding: 4px 2px 6px; }
   li { flex: none; display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 12px; border-radius: 12px; position: relative; overflow: hidden; background: var(--panel); }
   li::after { content: ''; position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--accent); transform: scaleX(var(--done)); transform-origin: left; }
+  .takes .seg button { padding-inline: 8px; font-size: 14px; }
   .about { display: grid; min-width: 96px; max-width: 170px; line-height: 1.25; font-weight: 650; }
   .about input { width: 120px; border: 0; background: none; padding: 0; font-weight: 650; border-radius: 3px; user-select: text; -webkit-user-select: text; }
   .about .quiet { font-weight: 500; font-size: 14px; }

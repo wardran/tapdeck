@@ -2,6 +2,7 @@ import { CHAINS, isKey, MAX_CHAINS } from './keys';
 import { PALETTE } from './palette';
 import type { Clip, DrawnEffect, Light, Pad, PadStyle, Project, Source, Take, TakeEvent } from './types';
 import { EFFECTS } from './lights';
+import { SNAPS } from './snap';
 import { clamp, uid } from './util';
 
 export function blankProject(name: string): Project {
@@ -101,6 +102,8 @@ export function readProject(raw: unknown): Project {
       Object.fromEntries(Object.entries(pads).filter(([k]) => isKey(k)).map(([k, v]) => [k, readPad(v, i)]))),
     effects,
     takes: list(p.takes, 200).map((t): Take => ({
+      ...(SNAPS.includes(t.snap as number) ? { snap: t.snap as number } : {}),
+      ...(t.beat ? { beat: { bpm: num(obj(t.beat).bpm, 120, 30, 300), at: num(obj(t.beat).at, 0, -10, 10) } } : {}),
       id: str(t.id, uid('t')), name: str(t.name, 'Take'), duration: num(t.duration, 0, 0, 1e5), keepsTurn: t.keepsTurn === true,
       events: list(t.events, 100_000)
         .filter((e) => (e.k === 'd' || e.k === 'u' || e.k === 'c') && (e.k === 'c' || isKey(e.code as string)))

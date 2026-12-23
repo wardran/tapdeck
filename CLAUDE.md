@@ -38,6 +38,7 @@ The README has a table of the main files. In short:
 - Keys 1 to 8 reach the first eight chains. Up to 32 exist, and any key can lead to one (`pad.go`), but only on Perform, so keys stay editable on Map and Lights.
 - A key with several clips keeps its place across chains. Space takes every key back to its first clip. Takes without `keepsTurn` were recorded under the old rule and must keep sounding the same.
 - A take names the clip of every press, so moving, swapping or clearing keys doesn't change it. How a key plays (volume, cut group, mode) still follows the key: `styleOf` in `audio.ts`. Events without `clip` are from older takes and play what the key holds now.
+- A take is stored as it was played. `snapTake` in `snap.ts` moves the presses onto the beat each time it's played or exported, so both must go through it. Without the metronome the lines follow the player closely, because small errors add up. With it (`take.beat`) they hardly move.
 - When a take ends, loops stop and the rest rings out, for 10 seconds at most (`Deck.ringOut`). Playback and WAV export both use it.
 - Everything must fit a 1040 x 680 window.
 - Text in the app is plain and short, in sentence case, and says what to do when something goes wrong.
