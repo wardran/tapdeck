@@ -48,10 +48,10 @@ The README has a table of the main files. In short:
 ## Careful
 
 - Keyboard lights: never write a keyboard's stored lighting more than once to put it back. That storage wears out. Send nothing to a device that hasn't been identified.
-- Mchose Ace 68 Air-II: an owner tried its live lights with a test page, not with Tapdeck yet. Colours and speed were right, and 16 keys matched. A's light (10) looked dark, and the other keys go by the original Ace 68. The keyboard was dark after the lights stopped, and what brings its own back isn't known. Never send command 0x0B: it's stored.
-- None of the other light routes has been tried on real hardware yet. The OpenRGB route was tested with the real OpenRGB program, 0.9 and 1.1, and its built-in pretend keyboards: `"DebugDevices": {"devices": [{"type": "keyboard", "keyboard": true}]}` in `OpenRGB.json`. The others were only checked against their documentation and stand-ins.
+- None of the light routes has been tried on real hardware yet. The OpenRGB route was tested with the real OpenRGB program, 0.9 and 1.1, and its built-in pretend keyboards: `"DebugDevices": {"devices": [{"type": "keyboard", "keyboard": true}]}` in `OpenRGB.json`. The others were only checked against their documentation and stand-ins.
 - A light route is given up after three errors in a minute only if it's `fragile`, meaning straight over USB, where the lights may have made the keyboard restart. Lighting apps come and go, so those are always tried again.
 - The Attack Shark X68 HE was considered and dropped: it can't light single keys live.
+- The Mchose Ace 68 Air-II was tried and dropped before any release: the owner didn't want the risk. Its live lights worked, but the keyboard stayed dark after them.
 - The page runs under the content security policy in `tauri.conf.json`. The stem splitter needs `wasm-unsafe-eval` and blob workers.
 - Audio of removed songs and stems is deleted only when undo can't bring it back: when a project opens or closes (`app.tidy`).
 - Before the app closes, call `app.leave()`. It says which projects could not be saved.

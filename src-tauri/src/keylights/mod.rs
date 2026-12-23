@@ -3,14 +3,13 @@
 //! The webview hands over one colour per key. A thread passes the newest one on
 //! about 30 times a second, so a slow keyboard can never hold up the music.
 //!
-//! Three ways out are straight over USB: some Redragon boards, one from Mchose, and
-//! any keyboard that follows the open lighting standard. The others go through an app that
+//! Two ways out are straight over USB: some Redragon boards, and any keyboard
+//! that follows the open lighting standard. The others go through an app that
 //! knows its keyboards: OpenRGB, Razer Synapse or SteelSeries GG.
 
 mod hid;
 mod http;
 mod lamparray;
-mod mchose;
 mod openrgb;
 mod razer;
 mod redragon;
@@ -69,11 +68,7 @@ pub trait Board: Send {
     fn fragile(&self) -> bool {
         false
     }
-    /// How long it can go without hearing from us.
-    fn quiet(&self) -> Duration {
-        Duration::from_millis(900)
-    }
-    /// Called while nothing changes, whenever `quiet` has passed.
+    /// Called about once a second while nothing changes.
     fn idle(&mut self) -> Result<(), String> {
         Ok(())
     }
@@ -247,16 +242,17 @@ fn run<F: FnMut() -> Result<Box<dyn Board>, String>>(link: Link, mut find: F) {
 
 /// Sends frames until told to stop (None) or something breaks (the reason).
 fn stream(link: &Link, board: &mut dyn Board) -> Option<String> {
+    const QUIET: Duration = Duration::from_millis(900);
     let (lock, bell) = &**link;
-    let (pace, quiet) = (board.pace(), board.quiet());
+    let pace = board.pace();
     let mut shown: Option<Frame> = None;
     let mut sent: Vec<Instant> = Vec::new();
     let mut spoke = Instant::now();
     loop {
         let frame = {
             let mut s = lock.lock().unwrap();
-            while !s.fresh && !s.stop && spoke.elapsed() < quiet {
-                s = bell.wait_timeout(s, quiet.saturating_sub(spoke.elapsed())).unwrap().0;
+            while !s.fresh && !s.stop && spoke.elapsed() < QUIET {
+                s = bell.wait_timeout(s, QUIET.saturating_sub(spoke.elapsed())).unwrap().0;
             }
             if s.stop {
                 return None;
@@ -268,13 +264,13 @@ fn stream(link: &Link, board: &mut dyn Board) -> Option<String> {
         let new = frame.filter(|f| shown.as_ref() != Some(f));
         let result = match &new {
             Some(f) => board.show(f),
-            None if spoke.elapsed() >= quiet => board.idle(),
+            None if spoke.elapsed() >= QUIET => board.idle(),
             None => Ok(()),
         };
         if let Err(e) = result {
             return Some(e);
         }
-        if new.is_some() || spoke.elapsed() >= quiet {
+        if new.is_some() || spoke.elapsed() >= QUIET {
             spoke = Instant::now();
         }
         if new.is_some() {
@@ -295,7 +291,6 @@ fn stream(link: &Link, board: &mut dyn Board) -> Option<String> {
 pub enum Route {
     Auto,
     Redragon,
-    Mchose,
     Standard,
     Razer,
     SteelSeries,
@@ -313,14 +308,12 @@ pub fn finder(route: Route, saved: PathBuf) -> impl FnMut() -> Found + Send {
         let api = HidApi::new().map_err(|e| format!("USB devices can't be read ({e})."))?;
         let maker = |id: u16| api.device_list().any(|d| d.vendor_id() == id);
         let redragon = || -> Option<Found> { redragon::find(&api, &saved).map(|k| k.map(|k| Box::new(k) as _)).transpose() };
-        let mchose = || -> Option<Found> { mchose::find(&api).map(|k| k.map(|k| Box::new(k) as _)).transpose() };
         let standard = || -> Option<Found> { lamparray::find(&api).map(|k| k.map(|k| Box::new(k) as _)).transpose() };
         let razer = || -> Found { Ok(Box::new(razer::Razer::connect()?)) };
         let steelseries = || -> Found { Ok(Box::new(steelseries::SteelSeries::connect()?)) };
         let openrgb = || -> Found { Ok(Box::new(openrgb::OpenRgb::connect(openrgb::ADDRESS)?)) };
         match route {
             Route::Redragon => redragon().unwrap_or_else(|| Err("No supported Redragon keyboard is plugged in.".into())),
-            Route::Mchose => mchose().unwrap_or_else(|| Err("No Mchose Ace 68 Air-II is plugged in with its cable.".into())),
             Route::Standard => standard().unwrap_or_else(|| {
                 Err("No plugged-in keyboard offers the open lighting standard. On Windows, the ones that do are listed in Settings, under Personalisation, then Dynamic Lighting.".into())
             }),
@@ -330,7 +323,7 @@ pub fn finder(route: Route, saved: PathBuf) -> impl FnMut() -> Found + Send {
             Route::Auto => {
                 // OpenRGB only answers when someone started its server, so that comes before guessing.
                 let mut problem = None;
-                for look in [&redragon as &dyn Fn() -> Option<Found>, &mchose, &|| openrgb().ok().map(Ok), &standard] {
+                for look in [&redragon as &dyn Fn() -> Option<Found>, &|| openrgb().ok().map(Ok), &standard] {
                     match look() {
                         Some(Ok(k)) => return Ok(k),
                         Some(Err(e)) => problem = problem.or(Some(e)),

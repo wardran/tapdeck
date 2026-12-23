@@ -33,7 +33,6 @@
   const routes: { id: KeyRoute; name: string; help: string }[] = [
     { id: 'auto', name: 'Find it for me', help: 'Tries each way below in turn.' },
     { id: 'redragon', name: 'Redragon K617, K631 Pro or KS82-B', help: 'Straight over USB. Close the Redragon software first.' },
-    { id: 'mchose', name: 'Mchose Ace 68 Air-II', help: "Straight over USB, so use its cable. Close M HUB first. If the keyboard stays dark afterwards, unplug it for a moment." },
     { id: 'standard', name: 'Windows Dynamic Lighting keyboards', help: 'Straight over USB, for any brand that follows the open standard. If the lights fight, turn off Dynamic Lighting in Windows.' },
     { id: 'razer', name: 'Razer', help: 'Needs Razer Synapse open, with Chroma Connect on.' },
     { id: 'steelseries', name: 'SteelSeries', help: 'Needs SteelSeries GG open.' },
