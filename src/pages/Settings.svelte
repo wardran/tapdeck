@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import Licences from '../components/Licences.svelte';
   import type { KeyRoute } from '../lib/types';
   import { engine } from '../lib/audio';
   import { KEYSETS } from '../lib/palette';
@@ -11,6 +12,7 @@
   const s = $derived(app.settings);
   let where = $state('');
   let latency = $state(0);
+  let licences = $state(false);
   onMount(() => {
     void store.location().then((w) => (where = w));
     latency = engine.latency;
@@ -156,9 +158,15 @@
 
       <h2>Projects</h2>
       <p class="quiet path">Saved automatically in {where}</p>
+
+      <h2>Licences</h2>
+      <p class="quiet">Tapdeck is built with free work by other people, like the stem splitter and the lettering.</p>
+      <button class="btn" onclick={() => (licences = true)}>See who made what</button>
     </section>
   </div>
 </div>
+
+{#if licences}<Licences onclose={() => (licences = false)} />{/if}
 
 <style>
   .page { height: 100%; padding: 22px 40px 48px; }

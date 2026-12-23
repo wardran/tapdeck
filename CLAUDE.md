@@ -8,6 +8,7 @@ A launchpad for the computer keyboard: import a song, chop it into clips, put th
 - `npx svelte-check --tsconfig ./tsconfig.json`: must stay at 0 errors and 0 warnings
 - `cd src-tauri && cargo test --locked`
 - `npx vite build --mode preview-page` makes `dist-preview/`, a browser version without files on disk, exporting or keyboard lights
+- `node scripts/licences.mjs` writes `public/licences.txt`, which Settings shows. Run it after adding, removing or updating a library or anything else by other people
 
 TypeScript is pinned to 5.9, because svelte-check doesn't work with 7.
 

@@ -1,8 +1,9 @@
 [package]
 name = "tapdeck"
-version = "0.10.3"
+version = "0.10.4"
 description = "Turn your keyboard into a launchpad"
 edition = "2021"
+license = "MIT"
 rust-version = "1.77"
 
 [lib]

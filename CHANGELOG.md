@@ -2,6 +2,10 @@
 
 The newest version's list is shown in the app when it offers the update. Keep it short and plain.
 
+## 0.10.4
+
+- Settings shows who made the free parts Tapdeck is built with, and their licences.
+
 ## 0.10.3
 
 - Perform is simpler: Snap and the Undo button are gone. Takes play just as you recorded them.
