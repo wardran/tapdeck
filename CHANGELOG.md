@@ -2,6 +2,11 @@
 
 The newest version's list is shown in the app when it offers the update. Keep it short and plain.
 
+## 0.11.0
+
+- Give many keys the same light at once: drag across them in Lights, then choose.
+- Copy a light and paste it onto other keys, on any chain.
+
 ## 0.10.4
 
 - Settings shows who made the free parts Tapdeck is built with, and their licences.
