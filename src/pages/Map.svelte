@@ -4,6 +4,7 @@
   import Keyboard from '../components/Keyboard.svelte';
   import NoProject from '../components/NoProject.svelte';
   import { engine } from '../lib/audio';
+  import { reveal, stepIn } from '../lib/cliplist';
   import { drag } from '../lib/drag.svelte';
   import { KEYS } from '../lib/keys';
   import { hex } from '../lib/palette';
@@ -20,6 +21,53 @@
   const armed = $derived(app.selectedClips.map((id) => app.clipById.get(id)).filter((c): c is Clip => !!c));
   const legend = (code: string) => app.legends[code] ?? KEYS.find((k) => k.code === code)?.label ?? '';
   const hear = (c: Clip) => engine.play(c.source, c.start, c.end, undefined, 1, [c]);
+
+  let bin = $state<HTMLElement>();
+  let turns = $state<HTMLElement>();
+  /** Where the arrow keys are in the list of clips. It stays when the clip is put on a key. */
+  let last = $state<string>();
+  /** Set while the arrow keys go through the clips of the selected key instead. */
+  let turn = $state<number>();
+  $effect(() => {
+    void [app.selectedKey, app.chain, pad?.clips.length];
+    turn = undefined;
+  });
+
+  function hearTurn(i: number) {
+    const c = app.clipById.get(pad?.clips[i] ?? '');
+    if (!c) return;
+    turn = i;
+    hear(c);
+  }
+
+  /** Goes to the clip an arrow key leads to, and plays it. */
+  function browse(code: string): boolean {
+    if (turn !== undefined && turns) {
+      const to = stepIn(turns, turn, code);
+      if (to === undefined) return false;
+      if (to !== turn) hearTurn(to);
+      reveal(turns, to);
+      return true;
+    }
+    if (!bin) return false;
+    const at = app.selectedClips.at(-1) ?? last;
+    const from = shown.findIndex((c) => c.id === at);
+    let to = stepIn(bin, from, code);
+    if (from < 0 && at && code.startsWith('Arrow')) {
+      // It was put on a key and left the list, so carry on with the one after it.
+      const order = p!.clips.findIndex((c) => c.id === at);
+      to = shown.findIndex((c) => p!.clips.indexOf(c) > order);
+      if (to < 0) to = shown.length - 1;
+    }
+    if (to === undefined || !shown[to]) return false;
+    const c = shown[to];
+    if (to === from && app.selectedClips.includes(c.id)) return true;
+    last = c.id;
+    app.selectedClips = [c.id];
+    hear(c);
+    reveal(bin, to);
+    return true;
+  }
 
   const modes = [
     { id: 'once', name: 'Play through', help: 'Plays to the end of the clip.' },
@@ -50,7 +98,17 @@
 
   function keydown(e: KeyboardEvent) {
     if (e.target instanceof HTMLInputElement && e.target.type !== 'range') return;
-    if (e.code === 'Escape') app.selectedClips = [];
+    if (e.code === 'Escape') {
+      app.selectedClips = [];
+      turn = undefined;
+    }
+    if (!(e.target instanceof HTMLInputElement) && !app.busy && !app.confirm && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+      if (browse(e.code)) e.preventDefault();
+      else if (e.code === 'Enter' && !(e.target as HTMLElement).matches?.('button:focus-visible')) {
+        if (turn !== undefined) hearTurn(turn);
+        else if (armed.length === 1) hear(armed[0]);
+      }
+    }
     if ((e.code === 'Delete' || e.code === 'Backspace') && app.selectedKey && pad) app.clearPad(app.selectedKey);
   }
 
@@ -83,7 +141,7 @@
       {:else if !shown.length}
         <p class="quiet">Every clip is on a key.</p>
       {/if}
-      <ul class="scroll">
+      <ul class="scroll" bind:this={bin}>
         {#each shown as c (c.id)}
           {@const at = app.placed.get(c.id)}
           <li data-clip={c.id}>
@@ -92,6 +150,8 @@
               onpointerdown={(e) => drag.start(e, c.name, c.color, (code, add) => { app.assign(code, app.selectedClips.includes(c.id) ? app.selectedClips : [c.id], add); app.selectedClips = []; })}
               onclick={(e) => {
                 const has = app.selectedClips.includes(c.id);
+                last = c.id;
+                turn = undefined;
                 if (e.shiftKey) app.selectedClips = has ? app.selectedClips.filter((x) => x !== c.id) : [...app.selectedClips, c.id];
                 else app.selectedClips = has && app.selectedClips.length === 1 ? [] : [c.id];
                 if (!has) hear(c);
@@ -149,12 +209,12 @@
           <h2 class="grow">{pad?.clips.length ? (pad.clips.length > 1 ? `${pad.clips.length} clips in turn` : 'Plays this clip') : pad ? 'Only changes chain' : 'Nothing here yet'}</h2>
         </div>
         {#if pad?.clips.length}
-          <ol>
+          <ol bind:this={turns}>
             {#each pad.clips as id, i (`${id}-${i}`)}
               {@const c = app.clipById.get(id)}
               {#if c}
                 <li class="row" style:--c={hex(c.color)}>
-                  <button class="btn small grow play" onclick={() => hear(c)}><i></i><span class="cut">{c.name}</span></button>
+                  <button class="btn small grow play" aria-pressed={turn === i} onclick={() => hearTurn(i)}><i></i><span class="cut">{c.name}</span></button>
                   {#if i > 0}<button class="btn small flat" aria-label="Move {c.name} earlier" onclick={() => { pad.clips.splice(i - 1, 2, pad.clips[i], pad.clips[i - 1]); app.commit(); }}>Up</button>{/if}
                   {#if pad.clips.length > 1}<button class="btn small flat" onclick={() => { pad.clips.splice(i, 1); app.commit(); }} aria-label="Remove {c.name}">Remove</button>{/if}
                 </li>

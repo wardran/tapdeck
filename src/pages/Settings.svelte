@@ -52,6 +52,7 @@
     [['Space'], 'Stop all sound and start keys from their first clip. In Chop, play or pause'],
     [['Enter'], 'Start or stop recording, in Perform'],
     [['C'], 'Cut at the playhead, in Chop. Works while the song plays'],
+    [['←', '→', '↑', '↓'], 'Go through a list of clips and hear each one, in Chop and Map. Enter plays it again'],
     [['[', ']'], 'Fewer or more grid lines, in Chop'],
     [['1', '2'], 'Cut or select, in Chop'],
     [['Ctrl', 'A'], 'Select every clip, in Chop. J joins them, Delete removes them'],

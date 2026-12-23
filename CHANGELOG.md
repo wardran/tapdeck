@@ -2,6 +2,11 @@
 
 The newest version's list is shown in the app when it offers the update. Keep it short and plain.
 
+## 0.12.2
+
+- Go through your clips with the arrow keys and hear each one, in Chop and Map. Enter plays it again.
+- In Chop, click a clip in the list or press the up or down arrow to start. Esc gives the left and right arrows back to the playhead.
+
 ## 0.12.1
 
 - The metronome keeps clicking while the song or a take plays, right on the beat. It used to go silent.

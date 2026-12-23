@@ -7,6 +7,7 @@
   import Waveform from '../components/Waveform.svelte';
   import { detectTempo, part, skipSilence } from '../lib/analysis';
   import { engine } from '../lib/audio';
+  import { reveal, stepIn } from '../lib/cliplist';
   import { DIVISORS, sectionAt, sections, snap as snapTo, step, type Section, type Timing } from '../lib/grid';
   import { hex } from '../lib/palette';
   import { app } from '../lib/state.svelte';
@@ -31,6 +32,10 @@
   /** The first cut, waiting for a second one to make a clip. */
   let mark = $state<number>();
   let adder = $state() as HTMLInputElement;
+  let list = $state<HTMLElement>();
+  /** The clip last picked in the list. While it stays selected, or after deleting it, the arrow keys go through the list instead of moving the playhead. */
+  let listed = $state<string>();
+  const browsing = $derived(listed !== undefined && (app.selectedClips.includes(listed) || !app.clipById.has(listed)));
   let taps: number[] = [];
   let speed = $state(1);
   let stemming = $state(false);
@@ -88,6 +93,31 @@
   function seek(t: number) {
     cursor = clamp(t, 0, source?.duration ?? 0);
     if (playing && source) engine.play(source.id, cursor, undefined, () => (playing = false), speed);
+  }
+
+  /** The playhead was moved by hand, so the arrow keys are for it again. */
+  function goTo(t: number) {
+    listed = undefined;
+    seek(t);
+  }
+
+  /** Selects the clip an arrow key leads to in the list, and plays it. */
+  function browse(code: string): boolean {
+    if (!list) return false;
+    const from = clips.findIndex((c) => c.id === (browsing ? listed : selected?.id));
+    // With nothing selected, or after deleting a clip, start at the playhead.
+    const to = from < 0 && code.startsWith('Arrow') ? Math.max(0, clips.findIndex((c) => c.end > cursor + 0.002)) : stepIn(list, from, code);
+    if (to === undefined) return false;
+    if (to === from && browsing) return true;
+    pick(clips[to]);
+    reveal(list, to);
+    return true;
+  }
+
+  function pick(c: Clip, add = false) {
+    listed = c.id;
+    app.selectedClips = add ? [...app.selectedClips, c.id] : [c.id];
+    hearClips([c]);
   }
 
   const near = (t: number) => (snap && p ? snapTo(p, divisor, t) : t);
@@ -207,6 +237,7 @@
     if (e.code === 'Space') toggle();
     else if (e.code === 'KeyC') cutHere();
     else if (e.code === 'Enter' && range) makeClip();
+    else if (e.code === 'Enter' && selected) hearClips([selected]);
     else if (e.code === 'Escape') { range = undefined; mark = undefined; app.selectedClips = []; }
     else if (e.code === 'Digit1') tool = 'cut';
     else if (e.code === 'Digit2') tool = 'select';
@@ -214,6 +245,7 @@
     else if (e.code === 'BracketRight') finer(1);
     else if ((e.code === 'Delete' || e.code === 'Backspace') && picked.length) app.deleteClips(app.selectedClips);
     else if (e.code === 'KeyJ' && joinable) app.joinClips(app.selectedClips);
+    else if (!e.shiftKey && !(e.target instanceof HTMLInputElement) && (browsing || !/^Arrow(Left|Right)$/.test(e.code)) && browse(e.code)) { /* went to another clip */ }
     else if ((e.code === 'ArrowLeft' || e.code === 'ArrowRight') && p) {
       const by = e.code === 'ArrowLeft' ? -1 : 1;
       seek(e.shiftKey ? cursor + by * (here?.beat ?? 0.5) * 4 : step(p, divisor, cursor, by));
@@ -269,7 +301,7 @@
     {#if source}
       <Waveform
         source={source.id} duration={source.duration} {clips} timing={p} {divisor} {tool} {mark}
-        {playing} bind:cursor bind:range snapTo={near} onseek={seek} onhear={(c) => hearClips([c])} oncut={cutAt} onuncut={uncut}
+        {playing} bind:cursor bind:range snapTo={near} onseek={goTo} onhear={(c) => hearClips([c])} oncut={cutAt} onuncut={uncut}
       />
     {/if}
 
@@ -304,7 +336,7 @@
         <ul class="points scroll">
           {#each points as s (s.change)}
             <li class:here={s.change === here?.change && points.length > 1}>
-              <button class="go num" title="Go there" onclick={() => seek(s.at)}>Bar {s.first / 4 + 1}</button>
+              <button class="go num" title="Go there" onclick={() => goTo(s.at)}>Bar {s.first / 4 + 1}</button>
               <label><input class="field num" type="number" min="0" step="1" aria-label="Offset of bar {s.first / 4 + 1} in milliseconds" value={Math.round(s.at * MS)} onchange={(e) => setAt(s, e.currentTarget.valueAsNumber / MS)} /> ms</label>
               <label><input class="field num" type="number" min="30" max="300" step="0.01" aria-label="Tempo from bar {s.first / 4 + 1}" value={Math.round(s.bpm * 100) / 100} onchange={(e) => setBpm(s, e.currentTarget.valueAsNumber)} /> BPM</label>
               {#if s.change >= 0}<button class="btn flat small bad" aria-label="Remove this timing point" title="Remove" onclick={() => app.retime((t) => void t.changes.splice(s.change, 1))}>×</button>{/if}
@@ -333,12 +365,12 @@
           {/if}
         </div>
         {#if clips.length}
-          <ul class="scroll">
+          <ul class="scroll" bind:this={list}>
             {#each clips as c (c.id)}
               <li>
                 <button
                   class="chip" style:--c={hex(c.color)} aria-pressed={app.selectedClips.includes(c.id)}
-                  onclick={(e) => { app.selectedClips = e.shiftKey ? [...app.selectedClips, c.id] : [c.id]; hearClips([c]); }}
+                  onclick={(e) => pick(c, e.shiftKey)}
                 >{c.name}</button>
               </li>
             {/each}
