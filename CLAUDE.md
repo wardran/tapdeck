@@ -41,6 +41,7 @@ The README has a table of the main files. In short:
 - A key with several clips keeps its place across chains. Space takes every key back to its first clip. Takes without `keepsTurn` were recorded under the old rule and must keep sounding the same.
 - A take names the clip of every press, so moving, swapping or clearing keys doesn't change it. How a key plays (volume, cut group, mode) still follows the key: `styleOf` in `audio.ts`. Events without `clip` are from older takes and play what the key holds now.
 - Perform is for playing: no Undo button there, and no moving a take's presses onto the beat. Both were removed on purpose. Ctrl Z still works.
+- The metronome clicks along with the song and with takes, on the beats `takeBeats` in `project.ts` gives. A take recorded with it on remembers where its bars fell (`click`). Recordings and WAV files never have the clicks.
 - When a take ends, loops stop and the rest rings out, for 10 seconds at most (`Deck.ringOut`). Playback and WAV export both use it.
 - Everything must fit a 1040 x 680 window.
 - Text in the app is plain and short, in sentence case, and says what to do when something goes wrong.

@@ -78,6 +78,8 @@ export interface Take {
   events: TakeEvent[];
   /** Keys kept their place in turn across chains. Takes from before that lack it. */
   keepsTurn?: boolean;
+  /** When the metronome started a bar, in seconds from the first key. Only if it was on. */
+  click?: number;
   /** How each clip was played, by clip id. Used once a clip is on no key any more. */
   styles?: Record<string, PadStyle>;
 }

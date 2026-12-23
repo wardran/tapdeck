@@ -2,7 +2,7 @@ import { encodeWav, engine, renderTake, runEvent, styleOf, type Press } from './
 import { chainOf, isKey } from './keys';
 import { LightBoard } from './lights';
 import { metronome } from './metronome.svelte';
-import { songTake } from './project';
+import { songTake, takeBeats } from './project';
 import { app, fileSafe } from './state.svelte';
 import { store } from './storage';
 import type { PadStyle, Take, TakeEvent } from './types';
@@ -169,6 +169,8 @@ class Player {
       return;
     }
     const p = app.project!;
+    const bar = 240 / p.bpm;
+    const one = metronome.first;
     const numbers = p.takes.map((t) => Number(/^Take (\d+)$/.exec(t.name)?.[1] ?? 0));
     p.takes.push({
       id: uid('t'),
@@ -176,6 +178,7 @@ class Player {
       duration: Math.max(engine.ctx.currentTime - this.zero, 0.2),
       events: this.events,
       keepsTurn: true,
+      ...(one === undefined ? {} : { click: (((one - this.zero) % bar) + bar) % bar }),
       styles: this.styles,
     });
     app.commit();
@@ -188,7 +191,6 @@ class Player {
     if (!p) return;
     if (this.recording) this.finish();
     this.stopAll();
-    metronome.rest();
     engine.wake();
     engine.tape.reset(take.events.find((e) => e.k !== 'u')?.chain ?? 0, !take.keepsTurn);
     this.playing = take.id;
@@ -196,6 +198,7 @@ class Player {
     const startAt = engine.ctx.currentTime + 0.15;
     const run: Run = { take, next: 0, startAt, shown: [] };
     this.run = run;
+    metronome.follow(takeBeats(p, take), startAt);
     const tick = () => {
       const until = engine.ctx.currentTime + LOOKAHEAD - startAt;
       while (run.next < take.events.length && take.events[run.next].t <= until) {
@@ -244,7 +247,7 @@ class Player {
     engine.tape.stopAll();
     for (const code of Object.keys(this.down)) this.board.release(code);
     this.down = {};
-    metronome.start();
+    metronome.follow();
   }
 
   async exportTake(take: Take) {

@@ -1,3 +1,4 @@
+import { beats, type Beat } from './grid';
 import { CHAINS, isKey, MAX_CHAINS } from './keys';
 import { PALETTE } from './palette';
 import type { Clip, DrawnEffect, Light, Pad, PadStyle, Project, Source, Take, TakeEvent } from './types';
@@ -102,6 +103,7 @@ export function readProject(raw: unknown): Project {
     effects,
     takes: list(p.takes, 200).map((t): Take => ({
       id: str(t.id, uid('t')), name: str(t.name, 'Take'), duration: num(t.duration, 0, 0, 1e5), keepsTurn: t.keepsTurn === true,
+      ...(typeof t.click === 'number' ? { click: num(t.click, 0, 0, 60) } : {}),
       events: list(t.events, 100_000)
         .filter((e) => (e.k === 'd' || e.k === 'u' || e.k === 'c') && (e.k === 'c' || isKey(e.code as string)))
         .map((e): TakeEvent => ({
@@ -119,6 +121,15 @@ export function readProject(raw: unknown): Project {
 export function aboutUnread(raw: unknown): { name: string; newer: boolean } {
   const p = obj(raw);
   return { name: str(p.name, ''), newer: typeof p.version === 'number' && p.version > 1 };
+}
+
+/** The beats of a take, for the metronome. The song's own beats, or those it was recorded to. */
+export function takeBeats(project: Project, take: Take): Beat[] {
+  const first = take.id === 'song' ? take.events.find((e) => e.k === 'd') : undefined;
+  const clip = first && project.clips.find((c) => c.id === first.clip);
+  if (!clip) return beats({ bpm: project.bpm, offset: take.click ?? 0, changes: [] }, 0, take.duration);
+  const zero = clip.start - first.t;
+  return beats(project, zero, zero + take.duration).map((b) => ({ ...b, at: b.at - zero }));
 }
 
 /** The song played back from its own pads, in the order the clips were cut. */

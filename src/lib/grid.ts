@@ -43,6 +43,28 @@ export function sections(t: Timing): Section[] {
   return out;
 }
 
+export interface Beat {
+  at: number;
+  /** Which beat of the bar, 0 to 3. */
+  beat: number;
+}
+
+/** Every beat between two times. */
+export function beats(t: Timing, from: number, to: number): Beat[] {
+  const out: Beat[] = [];
+  for (const s of sections(t)) {
+    // Bar 1 may start later than the song does, so the first section counts back too.
+    const start = s.change < 0 ? from : Math.max(from, s.at);
+    for (let k = Math.ceil((start - s.at) / s.beat - 0.001); ; k++) {
+      const at = s.at + k * s.beat;
+      // A beat right before a new section would sound twice.
+      if (at >= to || at > s.end - s.beat * 0.1) break;
+      out.push({ at, beat: wrap(k, 4) });
+    }
+  }
+  return out;
+}
+
 /** The section playing at a time. Before bar 1, that is the first one. */
 export function sectionAt(t: Timing, time: number): Section {
   const all = sections(t);
