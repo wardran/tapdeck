@@ -15,6 +15,7 @@ const KEYS = [
 ];
 const PLACE = PADS.map((k) => KEYS.indexOf(k.code));
 const ENTER = KEYS.indexOf('Enter');
+const SPACE = KEYS.indexOf('Space');
 const GAP = 33;
 
 export interface Status {
@@ -89,10 +90,12 @@ class KeyLights {
       set(at, mix(r), mix(g), mix(b));
     });
     const p = app.project;
+    const accent = (i: number) => set(i, keyBrightness, 0.7 * keyBrightness, 0.12 * keyBrightness);
     if (chainKeys && p?.numberRow === 'chains') {
       const at = PADS.findIndex((k) => chainOf(k.code) === app.chain);
-      if (at >= 0) set(PLACE[at], keyBrightness, 0.7 * keyBrightness, 0.12 * keyBrightness);
+      if (at >= 0) accent(PLACE[at]);
     }
+    if (player.stopping) accent(SPACE);
     if (player.recording) set(ENTER, keyBrightness, 0, 0);
     this.queue(out);
   }

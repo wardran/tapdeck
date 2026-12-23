@@ -27,6 +27,8 @@ class Player {
   board = new LightBoard();
   /** Keys currently down, by hand or by a take. */
   down = $state<Record<string, boolean>>({});
+  /** The stop key is held. It's kept apart from `down`, as takes don't record it. */
+  stopping = $state(false);
   recording = $state(false);
   playing = $state<string>();
   position = $state(0);
@@ -72,6 +74,7 @@ class Player {
   }
 
   release(code: string) {
+    if (code === 'Space') this.stopping = false;
     if (!this.down[code]) return;
     delete this.down[code];
     engine.live.release(code);
@@ -80,6 +83,7 @@ class Player {
   }
 
   releaseAll() {
+    this.stopping = false;
     for (const code of Object.keys(this.down)) this.release(code);
   }
 
@@ -102,6 +106,7 @@ class Player {
   /** The stop key: also takes every key back to its first clip. A recording can't hear that, so it leaves them. */
   stopKey() {
     this.stopAll();
+    this.stopping = true;
     if (!this.recording) engine.live.reset(app.chain);
   }
 

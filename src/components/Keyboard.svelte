@@ -51,7 +51,7 @@
     KEYS.forEach((k, i) => {
       fixed[i] = cells?.[k.code] ?? -1;
     });
-    void [app.settings.glow, app.settings.room, app.page, app.chain, app.project?.numberRow, player.recording];
+    void [app.settings.glow, app.settings.room, app.page, app.chain, app.project?.numberRow, player.recording, player.stopping];
     void [keylights.active, app.settings.keyBrightness, app.settings.keyBase];
     dirty = true;
   });
@@ -166,8 +166,11 @@
       </button>
     {/each}
     {#if space}
-      <button class="key bar" style:--x={2.75} style:--y={4} tabindex="-1" onpointerdown={onspace} aria-label="Stop all sound, space bar">
-        <span class="cap"><span class="legend">Stop all sound</span></span>
+      <button
+        class="key bar" class:down={player.stopping} style:--x={2.75} style:--y={4} tabindex="-1" aria-label="Stop all sound, space bar"
+        onpointerdown={onspace} onpointerup={() => player.release('Space')} onpointerleave={() => player.release('Space')}
+      >
+        <span class="cap"><span class="lamp"></span><span class="legend">Stop all sound</span></span>
       </button>
     {/if}
   </div>
@@ -233,5 +236,9 @@
   .chain.on .legend { color: var(--on-accent) !important; }
   .bar { width: calc(var(--u) * 6.25); }
   .bar .legend { inset: 0; display: grid; place-items: center; font-size: calc(var(--u) * 0.21); }
-  .bar:active .cap { transform: translateY(calc(var(--u) * 0.05)); }
+  /* Lights up at once and fades when let go, so a quick tap shows as well. */
+  .bar .lamp { opacity: 0; background: var(--accent); transition: opacity 320ms ease-out; }
+  .bar .legend { transition: color 320ms ease-out; }
+  .bar.down .lamp { opacity: 1; transition: none; }
+  .bar.down .legend { color: var(--on-accent); transition: none; }
 </style>
