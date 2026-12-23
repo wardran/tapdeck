@@ -35,6 +35,7 @@ The README has a table of the main files. In short:
 
 - Keys at rest all have one plain colour. Only playing keys light up.
 - Cutting is by hand on a beat grid. Automatic cutting was removed on purpose.
+- In Chop the playhead runs to the middle, and then the wave glides past it. It never jumps a page. The view holds still while the mouse button is down, and when all that is left to play is in view.
 - Keys 1 to 8 reach the first eight chains. Up to 32 exist, and any key can lead to one (`pad.go`), but only on Perform, so keys stay editable on Map and Lights.
 - A key with several clips keeps its place across chains. Space takes every key back to its first clip. Takes without `keepsTurn` were recorded under the old rule and must keep sounding the same.
 - A take names the clip of every press, so moving, swapping or clearing keys doesn't change it. How a key plays (volume, cut group, mode) still follows the key: `styleOf` in `audio.ts`. Events without `clip` are from older takes and play what the key holds now.

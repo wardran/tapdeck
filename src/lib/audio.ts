@@ -355,6 +355,11 @@ class Engine {
     p?.stop();
   }
 
+  /** What the preview is playing: how fast, and up to where in the file. */
+  get previewing(): { speed: number; to: number } | undefined {
+    return this.preview;
+  }
+
   /** Where the preview is in the file, matched to what is audible now. */
   get position(): number | undefined {
     const p = this.preview;

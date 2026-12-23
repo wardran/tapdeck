@@ -44,6 +44,10 @@
   /** The stretch being dragged over, before snapping. */
   let box = $state<{ a: number; b: number }>();
   let dirty = true;
+  /** The mouse button is down, so the view has to stay where it is. */
+  let held = false;
+  /** Where the mouse is over the wave. The wave can move while the mouse doesn't. */
+  let mouse: PointerEvent | undefined;
 
   // Only another file moves the view. Undo swaps every object in the project, but not what is on show.
   let shown = '';
@@ -90,11 +94,18 @@
   function wave(g: CanvasRenderingContext2D, w: number, mid: number, amp: number, from: number, len: number) {
     const buffer = engine.buffers.get(source);
     if (!peaks || !buffer) return;
-    const perPx = (len * buffer.sampleRate) / w;
+    // Columns are whole screen pixels wide, which draws fastest.
+    const dpr = devicePixelRatio || 1;
+    const wide = Math.max(1, Math.round(dpr)) / dpr;
+    const perPx = (len * buffer.sampleRate * wide) / w;
     const data = perPx < peaks.block ? buffer.getChannelData(0) : undefined;
+    // Each one keeps its own bit of sound while the wave glides by. Otherwise the shape would flicker.
+    const first = Math.floor((from * buffer.sampleRate) / perPx + 1e-6);
+    const shift = first - (from * buffer.sampleRate) / perPx;
     g.beginPath();
-    for (let x = 0; x < w; x++) {
-      const a = from * buffer.sampleRate + x * perPx;
+    for (let i = 0; (i + shift) * wide < w; i++) {
+      const x = (i + shift) * wide;
+      const a = (first + i) * perPx;
       let lo = 0;
       let hi = 0;
       if (data) {
@@ -110,7 +121,7 @@
           if (peaks.max[i] > hi) hi = peaks.max[i];
         }
       }
-      g.rect(x, mid - hi * amp - 0.5, 1, (hi - lo) * amp + 1);
+      g.rect(x, mid - hi * amp - 0.5, wide, (hi - lo) * amp + 1);
     }
     g.fill();
   }
@@ -136,7 +147,10 @@
     const ink = css.getPropertyValue('--ink');
     const desk = css.getPropertyValue('--raised');
     const accent = css.getPropertyValue('--accent');
-    const X = (t: number) => ((t - start) / span) * w;
+    // Moving by whole screen pixels keeps the lines sharp and the drawing quick.
+    const pixel = span / canvas.width;
+    const left = Math.round(start / pixel) * pixel;
+    const X = (t: number) => ((t - left) / span) * w;
     g.clearRect(0, 0, w, h);
     g.font = "600 12px 'National Park Variable'";
     g.textBaseline = 'middle';
@@ -181,7 +195,7 @@
 
     g.fillStyle = ink;
     g.globalAlpha = 0.6;
-    wave(g, w, TOP + (h - TOP) / 2, (h - TOP) / 2 - 14, start, span);
+    wave(g, w, TOP + (h - TOP) / 2, (h - TOP) / 2 - 14, left, span);
     g.globalAlpha = 1;
 
     // The grid. Finer lines are shorter in the ruler and only drawn when there is room.
@@ -268,12 +282,12 @@
       g.fillStyle = fill;
       g.fillRect(x - 1.5, TOP - 4, 3, h - TOP + 4);
       const wide = g.measureText(text).width + 12;
-      const left = clamp(x - wide / 2, 0, w - wide);
+      const edge = clamp(x - wide / 2, 0, w - wide);
       g.beginPath();
-      g.roundRect(left, 1, wide, 18, 5);
+      g.roundRect(edge, 1, wide, 18, 5);
       g.fill();
       g.fillStyle = desk;
-      g.fillText(text, left + 6, 10.5);
+      g.fillText(text, edge + 6, 10.5);
     };
     if (mark !== undefined) flag(mark, ink, 'Start');
     if (ghost !== undefined && !box) {
@@ -366,6 +380,7 @@
   const atMark = (t: number) => mark !== undefined && Math.abs(mark - t) < (6 / canvas.clientWidth) * span;
 
   function look(e: PointerEvent) {
+    mouse = e;
     const t = at(e);
     const ruler = e.clientY - canvas.getBoundingClientRect().top <= TOP;
     const fade = grip(e);
@@ -377,6 +392,7 @@
   function pointerdown(e: PointerEvent) {
     if (e.button !== 0) return;
     canvas.setPointerCapture(e.pointerId);
+    held = true;
     const t0 = at(e);
     const x0 = e.clientX;
     const ruler = e.clientY - canvas.getBoundingClientRect().top <= TOP;
@@ -462,22 +478,59 @@
 
   function pan(e: PointerEvent) {
     if (!(e.buttons & 1)) return;
-    if (e.type === 'pointerdown') overview.setPointerCapture(e.pointerId);
+    if (e.type === 'pointerdown') {
+      overview.setPointerCapture(e.pointerId);
+      held = true;
+    }
     const r = overview.getBoundingClientRect();
     view(((e.clientX - r.left) / r.width) * duration - span / 2, span);
   }
 
+  /** Where the playhead really was in the last frame, and whether it was moving. */
+  let heard = 0;
+  let rolling = false;
+
+  /** The audio clock goes in small steps. This evens them out, so the wave glides. */
+  function even(pos: number, guess: number) {
+    const moved = pos > heard;
+    heard = pos;
+    const off = pos - guess;
+    if (rolling && Math.abs(off) < 0.05) return guess + off * 0.1;
+    // Just started, or gone to another place.
+    rolling = moved;
+    return pos;
+  }
+
+  /** Plays on from the last frame, `dt` seconds ago. The playhead runs to the middle, and from there the wave moves instead. */
+  function follow(dt: number) {
+    const pos = playing ? engine.position : undefined;
+    const { speed, to } = engine.previewing ?? { speed: 1, to: duration };
+    if (pos === undefined) {
+      rolling = false;
+      return;
+    }
+    const past = Math.max(0, cursor - start - span / 2);
+    cursor = Math.min(even(pos, cursor + dt * speed), duration);
+    if (held) return;
+    if (cursor < start || cursor > start + span) view(cursor - span * 0.08, span);
+    // Nothing to follow when all that is left to play is in view. If it's past the middle, it eases back there.
+    else if (to > start + span) view(Math.max(start, cursor - span / 2 - past * Math.exp(-dt / 0.12)), span);
+  }
+
   onMount(() => {
     let raf = 0;
-    const loop = () => {
+    let last = performance.now();
+    let was = cursor;
+    let drawn = start;
+    const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
-      if (playing) {
-        const pos = engine.position;
-        if (pos !== undefined) {
-          cursor = Math.min(pos, duration);
-          if (span < duration && (cursor > start + span * 0.92 || cursor < start)) view(cursor - span * 0.08, span);
-        }
-      }
+      follow(clamp((now - last) / 1000, 0, 0.1));
+      last = now;
+      // The arrow keys and timing points can take it out of view as well.
+      if (!playing && !held && cursor !== was && (cursor < start || cursor > start + span)) view(cursor - span / 2, span);
+      if (!held) was = cursor;
+      if (start !== drawn && mouse && !held) look(mouse);
+      drawn = start;
       if (!dirty) return;
       dirty = false;
       paint();
@@ -499,12 +552,13 @@
     bind:this={canvas} class="big" style:cursor={hover} aria-label="Waveform. Click to cut, drag to select, right-click a cut to remove it, scroll to zoom."
     onpointerdown={pointerdown}
     onpointermove={look}
-    onpointerleave={() => (ghost = undefined)}
+    onpointerleave={() => { ghost = undefined; mouse = undefined; }}
+    onlostpointercapture={() => (held = false)}
     oncontextmenu={contextmenu}
     ondblclick={(e) => { if (tool === 'cut') return; const t = at(e); const c = clips.find((c) => t >= c.start && t < c.end); if (c) onhear(c); }}
   ></canvas>
   <div class="row under">
-    <canvas bind:this={overview} class="small" onpointerdown={pan} onpointermove={pan} aria-hidden="true"></canvas>
+    <canvas bind:this={overview} class="small" onpointerdown={pan} onpointermove={pan} onlostpointercapture={() => (held = false)} aria-hidden="true"></canvas>
     <button class="btn small" onclick={() => view(start + span / 4, span / 2)} aria-label="Zoom in">+</button>
     <button class="btn small" onclick={() => view(start - span / 2, span * 2)} aria-label="Zoom out">−</button>
     <button class="btn small" onclick={() => view(0, duration)}>Show all</button>
