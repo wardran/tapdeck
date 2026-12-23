@@ -2,6 +2,11 @@
 
 The newest version's list is shown in the app when it offers the update. Keep it short and plain.
 
+## 0.10.0
+
+- Snap a take to the beat. Choose Snap on it in Perform, and As played to go back.
+- A metronome in Perform, to play along to. It's never recorded.
+
 ## 0.9.1
 
 - New takes keep their clips when you move keys around.
