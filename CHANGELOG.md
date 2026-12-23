@@ -2,6 +2,14 @@
 
 The newest version's list is shown in the app when it offers the update. Keep it short and plain.
 
+## 0.10.2
+
+- Keyboard lights keep working when OpenRGB looks for devices again.
+- Razer lights stay on through long performances.
+- F keys, arrows and light bars rest with the other keys, on Dynamic Lighting and OpenRGB keyboards.
+- Laptop keyboards in OpenRGB light up too.
+- If the lights make your keyboard restart, they stay off until you turn them on again.
+
 ## 0.10.1
 
 - The waveform in Chop glides along while the song plays, instead of jumping a page.
