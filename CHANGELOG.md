@@ -2,6 +2,11 @@
 
 The newest version's list is shown in the app when it offers the update. Keep it short and plain.
 
+## 0.10.3
+
+- Perform is simpler: Snap and the Undo button are gone. Takes play just as you recorded them.
+- Deleted a take by mistake? Ctrl Z brings it back.
+
 ## 0.10.2
 
 - Keyboard lights keep working when OpenRGB looks for devices again.
