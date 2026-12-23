@@ -2,6 +2,15 @@
 
 The newest version's list is shown in the app when it offers the update. Keep it short and plain.
 
+## 0.9.1
+
+- New takes keep their clips when you move keys around.
+- The last sound of a take rings out, also in WAV files.
+- Perform has an Undo button, so a deleted take can come back.
+- The Library tells you when a project can't be opened.
+- Tapdeck asks before it closes if your changes could not be saved.
+- Songs and stems you remove no longer take up space.
+
 ## 0.9.0
 
 - Tapdeck can now update itself. When there's a new version, it asks, and does the rest.
