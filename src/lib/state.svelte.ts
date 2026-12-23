@@ -3,7 +3,7 @@ import { encodeWav, engine } from './audio';
 import { pack, unpack } from './bundle';
 import { placeName, type Timing } from './grid';
 import { CHAINS, fillOrder, MAX_CHAINS } from './keys';
-import { blankProject, newPad, readProject } from './project';
+import { aboutUnread, blankProject, newPad, readProject } from './project';
 import { splitQuick, splitWithModel, type Progress, type Stems } from './stems';
 import { store } from './storage';
 import type { Clip, Pad, PageId, Project, Settings, Source } from './types';
@@ -49,6 +49,8 @@ interface Confirm {
 class App {
   page = $state<PageId>('library');
   projects = $state<Project[]>([]);
+  /** Projects that are there but can't be opened. */
+  unread = $state<{ name: string; newer: boolean }[]>([]);
   ready = $state(false);
   project = $state<Project>();
   chain = $state(0);
@@ -83,6 +85,8 @@ class App {
   canRedo = $state(false);
   private timer?: ReturnType<typeof setTimeout>;
   private writing: Promise<void> = Promise.resolve();
+  /** Changes that could not be written, by project id. */
+  private unsaved = new Map<string, { copy: Project; json: string }>();
 
   clipById = $derived(new Map((this.project?.clips ?? []).map((c) => [c.id, c])));
   /** Clip id to the first place it sits on the keyboard. */
@@ -102,6 +106,7 @@ class App {
           try {
             return [readProject(r)];
           } catch {
+            this.unread.push(aboutUnread(r));
             return [];
           }
         })
@@ -202,15 +207,43 @@ class App {
     if (at >= 0) this.projects.splice(at, 1);
     this.projects.unshift(copy);
     this.writing = this.writing.then(async () => {
-      try {
-        await store.save(copy, json);
-        if (this.present === json) this.saving = 'saved';
-      } catch (e) {
-        this.saving = 'failed';
-        this.toast(`"${copy.name}" could not be saved: ${message(e)}`, true);
-      }
+      if (!(await this.write(copy, json))) this.saving = 'failed';
+      else if (this.present === json) this.saving = 'saved';
     });
     return this.writing;
+  }
+
+  private async write(copy: Project, json: string): Promise<boolean> {
+    try {
+      await store.save(copy, json);
+      this.unsaved.delete(copy.id);
+      return true;
+    } catch (e) {
+      this.unsaved.set(copy.id, { copy, json });
+      this.toast(`"${copy.name}" could not be saved: ${message(e)}`, true);
+      return false;
+    }
+  }
+
+  /** Call before the app closes. Returns the names of projects whose changes still could not be saved. */
+  async leave(): Promise<string[]> {
+    await this.flush();
+    for (const { copy, json } of [...this.unsaved.values()]) {
+      // The open one was tried just now.
+      if (copy.id !== this.project?.id || this.saving !== 'failed') await this.write(copy, json);
+    }
+    return [...this.unsaved.values()].map((u) => u.copy.name);
+  }
+
+  /** Deletes the audio of removed songs and stems. Only for when undo can't bring them back any more. */
+  async tidy() {
+    const p = this.project;
+    if (!p) return;
+    try {
+      await store.tidy(p.id, p.sources.map((s) => s.file));
+    } catch {
+      /* it gets another chance the next time the project opens */
+    }
   }
 
   // Projects
@@ -218,6 +251,7 @@ class App {
   private adopt(project: Project) {
     this.project = project;
     this.present = JSON.stringify(project);
+    this.saving = 'saved';
     this.past = [];
     this.future = [];
     this.flags();
@@ -229,6 +263,10 @@ class App {
 
   private async close() {
     await this.flush();
+    this.past = [];
+    this.future = [];
+    this.flags();
+    await this.tidy();
     engine.stopPreview();
     engine.live.reset();
     engine.tape.reset();
@@ -266,6 +304,7 @@ class App {
             this.toast(`"${s.name}" could not be loaded, so its clips will be silent.`, true);
           }
         }
+        await this.tidy();
         this.audioVersion++;
       }
       this.page = page;
@@ -351,7 +390,7 @@ class App {
     } else {
       p.name = clean;
       const copy = $state.snapshot(p) as Project;
-      store.save(copy, JSON.stringify(copy)).catch((e) => this.toast(message(e), true));
+      void this.write(copy, JSON.stringify(copy));
     }
   }
 
@@ -366,6 +405,7 @@ class App {
         this.present = '';
       }
       await store.remove(id);
+      this.unsaved.delete(id);
       this.projects = this.projects.filter((p) => p.id !== id);
     });
   }

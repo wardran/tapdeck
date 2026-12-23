@@ -4,7 +4,7 @@
   import { isKey } from '../lib/keys';
   import { EFFECTS, LightBoard } from '../lib/lights';
   import { app } from '../lib/state.svelte';
-  import { canExport } from '../lib/storage';
+  import { canExport, store } from '../lib/storage';
   import type { Project } from '../lib/types';
   import { plural } from '../lib/util';
 
@@ -65,6 +65,16 @@
     <input bind:this={picker} type="file" accept="audio/*,.mp3,.wav,.flac,.ogg,.m4a,.aac,.tapdeck" hidden onchange={() => { take(picker.files); picker.value = ''; }} />
   </section>
 
+  {#if app.unread.length}
+    <section class="unread" aria-label="Projects that can't be opened">
+      <h2>{plural(app.unread.length, 'project')} can't be opened</h2>
+      {#each app.unread as u}
+        <p>{u.name ? `"${u.name}"` : 'One project'} {u.newer ? 'was made with a newer Tapdeck. Update Tapdeck to open it.' : 'is damaged.'}</p>
+      {/each}
+      <p class="quiet">Nothing was deleted.{#await store.location() then where}{' '}The files are still in <span class="path">{where}</span>.{/await}</p>
+    </section>
+  {/if}
+
   {#if app.projects.length}
     <ul>
       {#each app.projects as p (p.id)}
@@ -117,6 +127,8 @@
   .start.over { background: var(--accent); color: var(--on-accent); border-style: solid; }
   .start.over .quiet { color: inherit; }
   .start p { margin-top: 6px; max-width: 54ch; }
+  .unread { margin-top: 24px; padding: 16px 20px; border-radius: 14px; background: var(--panel); display: grid; gap: 4px; }
+  .path { -webkit-user-select: text; user-select: text; word-break: break-word; }
   .toy { max-width: min(860px, 125vh); margin: 44px auto 0; display: grid; gap: 22px; justify-items: center; }
   ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 40px 36px; margin-top: 40px; }
   .open { display: block; width: 100%; padding: 0; border: 0; background: none; border-radius: 14px; transition: transform 140ms ease-out; }

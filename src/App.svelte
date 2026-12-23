@@ -136,7 +136,16 @@
         .onCloseRequested(async (e) => {
           e.preventDefault();
           if (player.recording) player.finish();
-          await app.flush();
+          const lost = await app.leave();
+          if (lost.length) {
+            app.ask({
+              title: 'Close without saving?',
+              body: `The latest changes to ${lost.map((n) => `"${n}"`).join(' and ')} could not be saved. Check that your disk isn't full, then close Tapdeck again. If you close it now, those changes are lost.`,
+              action: 'Close anyway', run: () => void win.destroy(),
+            });
+            return;
+          }
+          await app.tidy();
           await win.destroy();
         })
         .then((u) => (unlisten = u));

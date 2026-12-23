@@ -87,8 +87,7 @@ class Updater {
     this.problem = '';
     player.stopAll();
     if (player.recording) player.finish();
-    await app.flush();
-    if (app.saving === 'failed') {
+    if ((await app.leave()).length) {
       this.phase = 'ready';
       this.problem = 'Your project could not be saved, so the update is waiting. Save it first, then try again.';
       return;

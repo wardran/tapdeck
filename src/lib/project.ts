@@ -1,6 +1,6 @@
 import { CHAINS, isKey, MAX_CHAINS } from './keys';
 import { PALETTE } from './palette';
-import type { Clip, DrawnEffect, Light, Pad, Project, Source, Take, TakeEvent } from './types';
+import type { Clip, DrawnEffect, Light, Pad, PadStyle, Project, Source, Take, TakeEvent } from './types';
 import { EFFECTS } from './lights';
 import { clamp, uid } from './util';
 
@@ -62,19 +62,25 @@ export function readProject(raw: unknown): Project {
   const effectIds = new Set<string>([...EFFECTS.map((e) => e.id), ...effects.map((e) => e.id)]);
   const rawChains = list(p.chains, MAX_CHAINS);
   while (rawChains.length < CHAINS) rawChains.push({});
-  const readPad = (raw: unknown, chain: number): Pad => {
+  const readStyle = (raw: unknown): PadStyle => {
     const d = obj(raw);
     const l = obj(d.light);
     return {
-      clips: (Array.isArray(d.clips) ? d.clips : []).filter((id): id is string => clipIds.has(id)).slice(0, 64),
       mode: one(d.mode, ['once', 'hold', 'loop'], 'once'),
       cut: Math.round(num(d.cut, 0, 0, 4)),
       gain: num(d.gain, 1, 0, 2),
-      ...(Number.isInteger(d.go) && (d.go as number) >= 0 && (d.go as number) < rawChains.length && d.go !== chain ? { go: d.go as number } : {}),
       light: {
         effect: effectIds.has(l.effect as string) ? (l.effect as string) : 'glow',
         color: color(l.color), color2: color(l.color2), speed: num(l.speed, 1, 0.4, 2.5),
       },
+    };
+  };
+  const readPad = (raw: unknown, chain: number): Pad => {
+    const d = obj(raw);
+    return {
+      clips: (Array.isArray(d.clips) ? d.clips : []).filter((id): id is string => clipIds.has(id)).slice(0, 64),
+      ...readStyle(d),
+      ...(Number.isInteger(d.go) && (d.go as number) >= 0 && (d.go as number) < rawChains.length && d.go !== chain ? { go: d.go as number } : {}),
     };
   };
   return {
@@ -101,10 +107,18 @@ export function readProject(raw: unknown): Project {
         .map((e): TakeEvent => ({
           t: num(e.t, 0, 0, 1e5), k: e.k as TakeEvent['k'], code: str(e.code, ''),
           chain: Math.round(num(e.chain, 0, 0, MAX_CHAINS - 1)),
+          ...(typeof e.clip === 'string' ? { clip: e.clip } : {}),
         }))
         .sort((a, b) => a.t - b.t),
+      styles: Object.fromEntries(Object.entries(obj(t.styles)).slice(0, 5000).map(([id, s]) => [id, readStyle(s)])),
     })),
   };
+}
+
+/** What can still be told about a project that `readProject` refused. */
+export function aboutUnread(raw: unknown): { name: string; newer: boolean } {
+  const p = obj(raw);
+  return { name: str(p.name, ''), newer: typeof p.version === 'number' && p.version > 1 };
 }
 
 /** The song played back from its own pads, in the order the clips were cut. */

@@ -1,13 +1,24 @@
-import { encodeWav, engine, renderTake, runEvent } from './audio';
+import { encodeWav, engine, renderTake, runEvent, styleOf, type Press } from './audio';
 import { chainOf, isKey } from './keys';
 import { LightBoard } from './lights';
 import { songTake } from './project';
 import { app, fileSafe } from './state.svelte';
 import { store } from './storage';
-import type { Pad, Take, TakeEvent } from './types';
-import { uid } from './util';
+import type { PadStyle, Take, TakeEvent } from './types';
+import { clamp, uid } from './util';
 
 const LOOKAHEAD = 0.12;
+
+interface Run {
+  take: Take;
+  next: number;
+  startAt: number;
+  timer?: ReturnType<typeof setInterval>;
+  /** Played, but not heard yet. The board waits for the sound. */
+  shown: { at: number; e: TakeEvent; hit?: Press }[];
+  /** When the last sound is gone, once that is known. */
+  end?: number;
+}
 
 /** Turns key presses into sound, light and recordings, and plays takes back. */
 class Player {
@@ -23,8 +34,9 @@ class Player {
   showHint = $state(false);
 
   private events: TakeEvent[] = [];
+  private styles: Record<string, PadStyle> = {};
   private zero = 0;
-  private run?: { take: Take; next: number; startAt: number; timer: ReturnType<typeof setInterval>; shown: { at: number; e: TakeEvent }[] };
+  private run?: Run;
 
   /** The song built from its own clips, if enough of them are mapped. */
   song = $derived(app.project ? songTake(app.project) : undefined);
@@ -43,11 +55,17 @@ class Player {
     }
     this.down[code] = true;
     engine.live.setChain(app.chain);
-    const clip = engine.live.press(p, code);
+    const hit = engine.live.press(p, code);
     const pad = app.pad(code);
     this.light(code, pad);
-    this.note({ t: 0, k: 'd', code, chain: app.chain });
-    if (clip) this.updateHint(clip.id);
+    this.note({ t: 0, k: 'd', code, chain: app.chain, clip: hit?.clip.id ?? '' });
+    if (hit && !hit.stopped) {
+      if (this.recording && pad) {
+        const { mode, cut, gain, light } = pad;
+        this.styles[hit.clip.id] = { mode, cut, gain, light: { ...light } };
+      }
+      this.updateHint(hit.clip.id);
+    }
     // Only on stage. On the other pages a key has to stay in view to be edited.
     if (pad?.go !== undefined && app.page === 'perform') this.setChain(pad.go);
   }
@@ -86,7 +104,7 @@ class Player {
     if (!this.recording) engine.live.reset(app.chain);
   }
 
-  private light(code: string, pad?: Pad) {
+  private light(code: string, pad?: PadStyle) {
     if (!pad) {
       this.board.strike(code, { effect: 'glow', color: 12, color2: 12, speed: 2 });
       return;
@@ -114,6 +132,7 @@ class Player {
     engine.wake();
     engine.live.reset(app.chain);
     this.events = [{ t: 0, k: 'c', code: '', chain: app.chain }];
+    this.styles = {};
     this.zero = 0;
     this.recording = true;
   }
@@ -143,12 +162,14 @@ class Player {
       return;
     }
     const p = app.project!;
+    const numbers = p.takes.map((t) => Number(/^Take (\d+)$/.exec(t.name)?.[1] ?? 0));
     p.takes.push({
       id: uid('t'),
-      name: `Take ${p.takes.length + 1}`,
+      name: `Take ${Math.max(0, ...numbers) + 1}`,
       duration: Math.max(engine.ctx.currentTime - this.zero, 0.2),
       events: this.events,
       keepsTurn: true,
+      styles: this.styles,
     });
     app.commit();
   }
@@ -165,30 +186,33 @@ class Player {
     this.playing = take.id;
     this.position = 0;
     const startAt = engine.ctx.currentTime + 0.15;
-    const run = { take, next: 0, startAt, shown: [] as { at: number; e: TakeEvent }[], timer: 0 as unknown as ReturnType<typeof setInterval> };
+    const run: Run = { take, next: 0, startAt, shown: [] };
     this.run = run;
     const tick = () => {
       const until = engine.ctx.currentTime + LOOKAHEAD - startAt;
       while (run.next < take.events.length && take.events[run.next].t <= until) {
         const e = take.events[run.next++];
-        runEvent(engine.tape, p, e, startAt + e.t);
-        run.shown.push({ at: startAt + e.t, e });
+        run.shown.push({ at: startAt + e.t, e, hit: runEvent(engine.tape, p, take, e, startAt + e.t) });
       }
+      if (run.end === undefined && run.next === take.events.length && until >= take.duration) run.end = engine.tape.ringOut(startAt + take.duration);
     };
     run.timer = setInterval(tick, 25);
     tick();
     const show = () => {
       if (this.run !== run) return;
       const now = engine.ctx.currentTime;
-      while (run.shown.length && run.shown[0].at <= now) this.show(run.shown.shift()!.e);
-      this.position = Math.max(0, now - startAt);
-      if (this.position > take.duration + 0.3 && !run.shown.length) this.stopTake();
+      while (run.shown.length && run.shown[0].at <= now) {
+        const { e, hit } = run.shown.shift()!;
+        this.show(take, e, hit);
+      }
+      this.position = clamp(now - startAt, 0, take.duration);
+      if (run.end !== undefined && now > run.end + 0.05 && !run.shown.length) this.stopTake();
       else requestAnimationFrame(show);
     };
     requestAnimationFrame(show);
   }
 
-  private show(e: TakeEvent) {
+  private show(take: Take, e: TakeEvent, hit?: Press) {
     if (e.k === 'u') {
       delete this.down[e.code];
       this.board.release(e.code);
@@ -198,8 +222,8 @@ class Player {
     app.chain = Math.min(e.chain, (app.project?.chains.length ?? 1) - 1);
     if (e.k === 'd') {
       this.down[e.code] = true;
-      this.light(e.code, app.pad(e.code));
-      if (e.clip) this.updateHint(e.clip);
+      this.light(e.code, app.project && styleOf(app.project, take, e));
+      if (hit && !hit.stopped) this.updateHint(hit.clip.id);
     }
   }
 

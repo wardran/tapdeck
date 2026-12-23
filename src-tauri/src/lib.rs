@@ -9,7 +9,11 @@
 mod keylights;
 mod updates;
 
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+};
 
 use percent_encoding::percent_decode_str;
 use serde_json::Value;
@@ -79,18 +83,41 @@ fn header(request: &Request<'_>, key: &str) -> Res<String> {
     Ok(percent_decode_str(raw).decode_utf8_lossy().into_owned())
 }
 
-#[tauri::command]
-async fn projects_list(app: AppHandle) -> Res<Vec<Value>> {
+/// Every project in the folder. A damaged one comes back as the name of its
+/// folder, so the window can say that it's there.
+fn read_projects(dir: &Path) -> Res<Vec<Value>> {
     let mut out = Vec::new();
-    for entry in fs::read_dir(projects_dir(&app)?).map_err(err)?.flatten() {
-        let Ok(text) = fs::read(entry.path().join("project.json")) else {
+    for entry in fs::read_dir(dir).map_err(err)?.flatten() {
+        if !entry.path().is_dir() {
             continue;
-        };
-        if let Ok(v) = serde_json::from_slice(&text) {
-            out.push(v);
         }
+        let read = match fs::read(entry.path().join("project.json")) {
+            Ok(text) => serde_json::from_slice(&text).ok(),
+            // Never saved, so there is nothing to show.
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            Err(_) => None,
+        };
+        out.push(read.unwrap_or_else(|| entry.file_name().to_string_lossy().into()));
     }
     Ok(out)
+}
+
+/// Deletes audio that neither the saved project nor `keep` mentions.
+fn tidy(project: &Path, keep: &[String]) -> Res<()> {
+    let saved = fs::read_to_string(project.join("project.json")).map_err(err)?;
+    for entry in fs::read_dir(project.join("audio")).map_err(err)?.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !saved.contains(&*name) && !keep.iter().any(|k| *k == name) {
+            fs::remove_file(entry.path()).map_err(err)?;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn projects_list(app: AppHandle) -> Res<Vec<Value>> {
+    read_projects(&projects_dir(&app)?)
 }
 
 #[tauri::command]
@@ -122,6 +149,11 @@ async fn audio_write(app: AppHandle, request: Request<'_>) -> Res<()> {
 async fn audio_read(app: AppHandle, id: String, file: String) -> Res<Response> {
     let path = project_dir(&app, &id)?.join("audio").join(safe(&file)?);
     fs::read(path).map(Response::new).map_err(err)
+}
+
+#[tauri::command]
+async fn audio_tidy(app: AppHandle, id: String, keep: Vec<String>) -> Res<()> {
+    tidy(&project_dir(&app, &id)?, &keep)
 }
 
 /// Asks where to save, then writes. Returns false when the user cancels.
@@ -237,6 +269,7 @@ pub fn run() {
             project_delete,
             audio_write,
             audio_read,
+            audio_tidy,
             file_export,
             projects_path,
             keylights_start,
@@ -259,7 +292,50 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::safe;
+    use super::*;
+    use serde_json::json;
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("tapdeck-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn damaged_projects_are_listed_by_folder() {
+        let dir = folder("list");
+        for (id, text) in [("p-good", r#"{"version":1}"#), ("p-cut", r#"{"version":"#), ("p-empty", ""), ("p-zeros", "\0\0\0")] {
+            fs::create_dir(dir.join(id)).unwrap();
+            fs::write(dir.join(id).join("project.json"), text).unwrap();
+        }
+        fs::create_dir_all(dir.join("p-unsaved/audio")).unwrap();
+        fs::write(dir.join("stray.txt"), "").unwrap();
+        let mut found = read_projects(&dir).unwrap();
+        found.sort_by_key(|v| v.to_string());
+        assert_eq!(found, [json!("p-cut"), json!("p-empty"), json!("p-zeros"), json!({ "version": 1 })]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn tidying_only_takes_audio_nothing_mentions() {
+        let dir = folder("tidy");
+        let audio = dir.join("audio");
+        fs::create_dir(&audio).unwrap();
+        for file in ["s-saved.mp3", "s-kept.wav", "s-gone.wav", "s-gone.wav.tmp"] {
+            fs::write(audio.join(file), "x").unwrap();
+        }
+        // Without a project to compare with, everything stays.
+        assert!(tidy(&dir, &[]).is_err());
+        assert_eq!(fs::read_dir(&audio).unwrap().count(), 4);
+
+        fs::write(dir.join("project.json"), r#"{"sources":[{"file":"s-saved.mp3"}]}"#).unwrap();
+        tidy(&dir, &["s-kept.wav".into()]).unwrap();
+        let mut left: Vec<_> = fs::read_dir(&audio).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
+        left.sort();
+        assert_eq!(left, ["s-kept.wav", "s-saved.mp3"]);
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn names_cannot_leave_the_folder() {

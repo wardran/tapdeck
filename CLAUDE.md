@@ -37,6 +37,8 @@ The README has a table of the main files. In short:
 - Cutting is by hand on a beat grid. Automatic cutting was removed on purpose.
 - Keys 1 to 8 reach the first eight chains. Up to 32 exist, and any key can lead to one (`pad.go`), but only on Perform, so keys stay editable on Map and Lights.
 - A key with several clips keeps its place across chains. Space takes every key back to its first clip. Takes without `keepsTurn` were recorded under the old rule and must keep sounding the same.
+- A take names the clip of every press, so moving, swapping or clearing keys doesn't change it. How a key plays (volume, cut group, mode) still follows the key: `styleOf` in `audio.ts`. Events without `clip` are from older takes and play what the key holds now.
+- When a take ends, loops stop and the rest rings out, for 10 seconds at most (`Deck.ringOut`). Playback and WAV export both use it.
 - Everything must fit a 1040 x 680 window.
 - Text in the app is plain and short, in sentence case, and says what to do when something goes wrong.
 
@@ -46,4 +48,6 @@ The README has a table of the main files. In short:
 - None of the light routes has been tried on real hardware yet, only on pretend keyboards.
 - The Attack Shark X68 HE was considered and dropped: it can't light single keys live.
 - The page runs under the content security policy in `tauri.conf.json`. The stem splitter needs `wasm-unsafe-eval` and blob workers.
+- Audio of removed songs and stems is deleted only when undo can't bring it back: when a project opens or closes (`app.tidy`).
+- Before the app closes, call `app.leave()`. It says which projects could not be saved.
 - `scrollIntoView` can drag the whole app sideways. Scroll the row itself.

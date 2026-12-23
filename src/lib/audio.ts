@@ -1,5 +1,5 @@
 import { Stretcher } from './stretch';
-import type { Clip, Pad, Project, Take, TakeEvent } from './types';
+import type { Clip, Pad, PadStyle, Project, Take, TakeEvent } from './types';
 import { fadesOf } from './util';
 
 /** Soft ceiling: untouched up to 0.8, then rounds off instead of clipping. Adds no delay. */
@@ -25,17 +25,32 @@ export function masterChain(ctx: BaseAudioContext, volume: number) {
 }
 
 interface Voice {
+  clip: Clip;
   code: string;
   cut: number;
   loop: boolean;
+  /** The clip's own fade out, for a gentle stop. */
+  fadeOut: number;
   /** Fading out after a release. */
   ending: boolean;
-  /** Quick by default. `gently` takes the clip's own fade out. */
-  stop(at: number, gently?: boolean): void;
+  /** When it falls silent. A loop goes on until it is stopped. */
+  until: number;
+  /** Quick by default. `over` is a longer fade, in seconds. */
+  stop(at: number, over?: number): void;
+}
+
+/** What a press did: start this clip or, for a loop, stop it. */
+export interface Press {
+  clip: Clip;
+  stopped: boolean;
 }
 
 /** Overlap between neighbouring clips, so cutting a song up leaves no gaps or clicks. */
 const TAIL = 0.006;
+
+/** The longest a take rings on after its end, in seconds, and how much of that is a fade. */
+const RING = 10;
+const RING_FADE = 2;
 
 /**
  * Plays pads: keeps track of which clip each pad is up to, what is ringing,
@@ -71,40 +86,54 @@ export class Deck {
     if (this.startsOver) this.turn.clear();
   }
 
-  /** The clip the next press of this pad will play. */
-  private peek(pad: Pad, place: string): string | undefined {
-    return pad.clips[(this.turn.get(place) ?? 0) % pad.clips.length];
+  /** The clip this press of a pad plays. The one after it is up next. */
+  private next(pad: Pad, place: string): string {
+    const turn = (this.turn.get(place) ?? 0) % pad.clips.length;
+    this.turn.set(place, (turn + 1) % pad.clips.length);
+    return pad.clips[turn];
   }
 
-  press(project: Project, code: string, at = 0, forced?: string): Clip | undefined {
+  press(project: Project, code: string, at = 0): Press | undefined {
     const pad = project.chains[this.chain]?.[code];
     if (!pad?.clips.length) return;
+    return this.play(project, code, pad, () => this.next(pad, `${this.chain} ${code}`), at);
+  }
 
-    if (pad.mode === 'loop') {
+  /** Plays a clip as if this key held it. `pick` is only asked when the press starts a clip. */
+  play(project: Project, code: string, style: PadStyle, pick: () => string, at = 0): Press | undefined {
+    if (style.mode === 'loop') {
       const ringing = [...this.voices].find((v) => v.loop && !v.ending && v.code === code);
       if (ringing) {
-        ringing.stop(at, true);
-        return;
+        ringing.stop(at, ringing.fadeOut);
+        return { clip: ringing.clip, stopped: true };
       }
     }
 
-    const place = `${this.chain} ${code}`;
-    const id = forced ?? this.peek(pad, place);
-    this.turn.set(place, ((this.turn.get(place) ?? 0) + 1) % pad.clips.length);
+    const id = pick();
     const clip = project.clips.find((c) => c.id === id);
     if (!clip) return;
 
     for (const v of this.voices) {
-      if (v.code === code || (pad.cut > 0 && v.cut === pad.cut)) v.stop(at);
+      if (v.code === code || (style.cut > 0 && v.cut === style.cut)) v.stop(at);
     }
-    const voice = this.start(clip, code, pad, at);
-    if (voice && pad.mode === 'hold') this.held.set(code, voice);
-    return clip;
+    const voice = this.start(clip, code, style, at);
+    if (voice && style.mode === 'hold') this.held.set(code, voice);
+    return { clip, stopped: false };
   }
 
   release(code: string, at = 0) {
-    this.held.get(code)?.stop(at, true);
+    const voice = this.held.get(code);
+    voice?.stop(at, voice.fadeOut);
     this.held.delete(code);
+  }
+
+  /** The take is over: loops stop, and the rest rings out. Very long clips fade away. Returns when it is silent. */
+  ringOut(at: number): number {
+    for (const v of [...this.voices]) {
+      if (v.loop && !v.ending) v.stop(at, Math.min(RING, v.fadeOut));
+      else if (v.until > at + RING) v.stop(at + RING - RING_FADE, RING_FADE);
+    }
+    return Math.max(at + TAIL, ...[...this.voices].map((v) => v.until));
   }
 
   stopAll() {
@@ -112,7 +141,7 @@ export class Deck {
     this.held.clear();
   }
 
-  private start(clip: Clip, code: string, pad: Pad, at: number): Voice | undefined {
+  private start(clip: Clip, code: string, pad: PadStyle, at: number): Voice | undefined {
     const buffer = this.buffers.get(clip.source);
     if (!buffer) return;
     const { ctx } = this;
@@ -142,15 +171,18 @@ export class Deck {
 
     let easing: { from: number; over: number } | undefined;
     const voice: Voice = {
+      clip,
       code,
       cut: pad.cut,
       loop,
+      fadeOut,
       ending: false,
-      stop: (when, gently) => {
+      until: loop ? Infinity : t + length + TAIL,
+      stop: (when, fade = 0) => {
         const s = Math.max(when, ctx.currentTime);
         // It may already be fading. Go on from the level it has reached.
         const level = easing ? Math.max(0, 1 - (s - easing.from) / easing.over) : 1;
-        const over = gently ? Math.max(TAIL, fadeOut) : TAIL;
+        const over = Math.max(TAIL, fade);
         gate.gain.cancelScheduledValues(s);
         if (easing) gate.gain.linearRampToValueAtTime(level, s);
         else gate.gain.setValueAtTime(1, s);
@@ -161,6 +193,7 @@ export class Deck {
           /* already ended */
         }
         voice.ending = true;
+        voice.until = Math.min(voice.until, s + over);
         easing = { from: s, over };
         // Kept while it fades out, so another pad can still cut it off.
         if (over === TAIL) this.voices.delete(voice);
@@ -329,28 +362,45 @@ class Engine {
 export const engine = new Engine();
 
 /** Plays a take faster than real time into a buffer, for the WAV export. */
-export async function renderTake(
-  project: Project,
-  { events, duration, keepsTurn }: Pick<Take, 'events' | 'duration' | 'keepsTurn'>,
-  buffers: Map<string, AudioBuffer>,
-): Promise<AudioBuffer> {
+export async function renderTake(project: Project, take: Take, buffers: Map<string, AudioBuffer>): Promise<AudioBuffer> {
   const rate = 44100;
-  const ctx = new OfflineAudioContext(2, Math.ceil((duration + 1) * rate), rate);
-  const deck = new Deck(ctx, masterChain(ctx, 1), buffers);
-  deck.reset(0, !keepsTurn);
-  for (const e of events) runEvent(deck, project, e, e.t);
+  const play = (ctx: BaseAudioContext) => {
+    const deck = new Deck(ctx, masterChain(ctx, 1), buffers);
+    deck.reset(0, !take.keepsTurn);
+    for (const e of take.events) runEvent(deck, project, take, e, e.t);
+    return deck.ringOut(take.duration);
+  };
+  // The length has to be known up front, so the first run only finds out when the last sound ends.
+  const end = play(new OfflineAudioContext(2, 1, rate));
+  const ctx = new OfflineAudioContext(2, Math.ceil((end + 0.05) * rate), rate);
+  play(ctx);
   return ctx.startRendering();
 }
 
-export function runEvent(deck: Deck, project: Project, e: TakeEvent, at: number) {
-  if (e.k === 'c') {
-    deck.setChain(e.chain);
-  } else if (e.k === 'u') {
+export function runEvent(deck: Deck, project: Project, take: Take, e: TakeEvent, at: number): Press | undefined {
+  if (e.k === 'u') {
     deck.release(e.code, at);
-  } else {
-    deck.setChain(e.chain);
-    return deck.press(project, e.code, at, e.clip);
+    return;
   }
+  deck.setChain(e.chain);
+  if (e.k === 'c') return;
+  const { clip } = e;
+  if (clip === undefined) return deck.press(project, e.code, at);
+  const style = clip && styleOf(project, take, e);
+  if (style) return deck.play(project, e.code, style, () => clip, at);
+}
+
+/**
+ * How a press in a take plays and lights up. The key may hold something else by
+ * now, so this looks where the clip is today, and then at how it was back then.
+ */
+export function styleOf(project: Project, take: Take, { chain, code, clip }: TakeEvent): PadStyle | undefined {
+  const here = project.chains[chain]?.[code];
+  if (!clip || here?.clips.includes(clip)) return here;
+  for (const pads of project.chains) {
+    for (const key in pads) if (pads[key].clips.includes(clip)) return pads[key];
+  }
+  return take.styles?.[clip];
 }
 
 export function encodeWav(buffer: AudioBuffer): Uint8Array<ArrayBuffer> {

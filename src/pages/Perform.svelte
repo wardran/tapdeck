@@ -24,6 +24,17 @@
     return () => clearInterval(t);
   });
 
+  // Undo can take away the take that is playing, and its Stop button with it.
+  $effect(() => {
+    if (player.playing && !takes.some((t) => t.id === player.playing)) player.stopTake();
+  });
+
+  function remove(take: Take) {
+    p!.takes = p!.takes.filter((t) => t.id !== take.id);
+    app.commit();
+    app.toast(`Deleted "${take.name}". Undo brings it back.`);
+  }
+
   async function fullscreen(on: boolean) {
     app.full = on;
     try {
@@ -71,6 +82,7 @@
       <button class="btn" aria-pressed={player.showHint} disabled={!player.song} onclick={() => { player.showHint = !player.showHint; player.updateHint(); }}>Show the next key</button>
       <span class="grow"></span>
       {#if p.numberRow === 'pads' || p.chains.length > CHAINS}<Chains line />{/if}
+      <button class="btn" disabled={!app.canUndo || player.recording} onclick={() => app.undo()}>Undo</button>
       <button class="btn" onclick={() => fullscreen(!app.full)}>{app.full ? 'Leave full screen' : 'Full screen'}</button>
     </div>
 
@@ -99,7 +111,7 @@
           </div>
           {#if canExport}<button class="btn small flat" onclick={() => player.exportTake(t)}>Save as WAV</button>{/if}
           {#if t.id !== 'song'}
-            <button class="btn small flat bad" onclick={() => { if (on) player.stopTake(); p.takes = p.takes.filter((x) => x.id !== t.id); app.commit(); }}>Delete</button>
+            <button class="btn small flat bad" onclick={() => remove(t)}>Delete</button>
           {/if}
         </li>
       {/each}

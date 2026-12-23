@@ -5,11 +5,14 @@ type Bytes = Uint8Array<ArrayBuffer>;
 
 /** Where projects live. The desktop app uses files; a plain browser uses IndexedDB. */
 export interface Store {
+  /** Every project. One that is damaged comes back as text. */
   list(): Promise<unknown[]>;
   save(project: Project, json: string): Promise<void>;
   remove(id: string): Promise<void>;
   writeAudio(id: string, file: string, bytes: Bytes): Promise<void>;
   readAudio(id: string, file: string): Promise<ArrayBuffer>;
+  /** Deletes audio that is neither in `keep` nor in the project as it was last saved. */
+  tidy(id: string, keep: string[]): Promise<void>;
   /** Lets the user pick a place to save. Returns false if they cancel. */
   exportFile(name: string, label: string, bytes: Bytes): Promise<boolean>;
   location(): Promise<string>;
@@ -25,6 +28,7 @@ const disk: Store = {
     const data = await invoke<ArrayBuffer | number[]>('audio_read', { id, file });
     return data instanceof ArrayBuffer ? data : new Uint8Array(data).buffer;
   },
+  tidy: (id, keep) => invoke('audio_tidy', { id, keep }),
   exportFile: (name, label, bytes) =>
     invoke('file_export', bytes, { headers: { 'x-name': encodeURIComponent(name), 'x-label': encodeURIComponent(label) } }),
   location: () => invoke('projects_path'),
@@ -38,6 +42,14 @@ async function download(name: string, _label: string, bytes: Bytes): Promise<boo
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
   return true;
+}
+
+function parse(json: string): unknown {
+  try {
+    return JSON.parse(json);
+  } catch {
+    return json;
+  }
 }
 
 function browserStore(): Store {
@@ -59,7 +71,7 @@ function browserStore(): Store {
     });
   };
   return {
-    list: async () => (await run<string[]>('projects', false, (s) => s.getAll())).map((j) => JSON.parse(j)),
+    list: async () => (await run<string[]>('projects', false, (s) => s.getAll())).map(parse),
     save: async (p, json) => void (await run('projects', true, (s) => s.put(json, p.id))),
     async remove(id) {
       await run('projects', true, (s) => s.delete(id));
@@ -70,6 +82,15 @@ function browserStore(): Store {
       const bytes = await run<Bytes | undefined>('audio', false, (s) => s.get(`${id}/${file}`));
       if (!bytes) throw new Error(`${file} is missing from this project`);
       return bytes.slice().buffer;
+    },
+    async tidy(id, keep) {
+      const saved = await run<string | undefined>('projects', false, (s) => s.get(id));
+      if (!saved) return;
+      const keys = await run('audio', false, (s) => s.getAllKeys(IDBKeyRange.bound(`${id}/`, `${id}/\uffff`)));
+      for (const key of keys as string[]) {
+        const file = key.slice(id.length + 1);
+        if (!keep.includes(file) && !saved.includes(file)) await run('audio', true, (s) => s.delete(key));
+      }
     },
     exportFile: download,
     location: async () => 'this browser',
@@ -90,6 +111,7 @@ function memoryStore(): Store {
       if (!bytes) throw new Error(`${file} is missing from this project`);
       return bytes.slice().buffer;
     },
+    tidy: async () => {},
     exportFile: download,
     location: async () => 'memory, until you close the page',
   };
@@ -119,6 +141,7 @@ export const store: Store = {
   remove: async (id) => (await chosen).remove(id),
   writeAudio: async (id, f, b) => (await chosen).writeAudio(id, f, b),
   readAudio: async (id, f) => (await chosen).readAudio(id, f),
+  tidy: async (id, k) => (await chosen).tidy(id, k),
   exportFile: async (n, l, b) => (await chosen).exportFile(n, l, b),
   location: async () => (await chosen).location(),
 };

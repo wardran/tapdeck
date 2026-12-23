@@ -37,14 +37,18 @@ export interface Light {
   speed: number;
 }
 
-export interface Pad {
-  /** Several clips play one after another, one per press. */
-  clips: string[];
+/** How a key plays and lights up, whichever clips it holds. */
+export interface PadStyle {
   mode: PlayMode;
   /** Pads in the same cut group silence each other. 0 is none. */
   cut: number;
   gain: number;
   light: Light;
+}
+
+export interface Pad extends PadStyle {
+  /** Several clips play one after another, one per press. */
+  clips: string[];
   /** The chain a press leads to. Without it the chain stays. A key with this may have no clips. */
   go?: number;
 }
@@ -63,7 +67,7 @@ export interface TakeEvent {
   k: 'd' | 'u' | 'c';
   code: string;
   chain: number;
-  /** Plays this clip instead of the pad's next one. */
+  /** The clip a press played or, for a loop, stopped. Empty if there was none. Older takes lack it and play what the key holds now. */
   clip?: string;
 }
 
@@ -74,6 +78,8 @@ export interface Take {
   events: TakeEvent[];
   /** Keys kept their place in turn across chains. Takes from before that lack it. */
   keepsTurn?: boolean;
+  /** How each clip was played, by clip id. Used once a clip is on no key any more. */
+  styles?: Record<string, PadStyle>;
 }
 
 /** Where the tempo changes. */
