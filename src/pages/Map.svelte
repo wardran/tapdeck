@@ -5,7 +5,7 @@
   import NoProject from '../components/NoProject.svelte';
   import { engine } from '../lib/audio';
   import { drag } from '../lib/drag.svelte';
-  import { CHAINS, KEYS } from '../lib/keys';
+  import { KEYS } from '../lib/keys';
   import { hex } from '../lib/palette';
   import { player } from '../lib/player.svelte';
   import { app } from '../lib/state.svelte';
@@ -110,11 +110,15 @@
 
     <div class="centre">
       <div class="row top">
-        <Chains />
+        <Chains add />
         <div class="row acts">
         <button class="btn small" disabled={!app.canUndo} onclick={() => app.undo()}>Undo</button>
         <button class="btn small" disabled={!app.canRedo} onclick={() => app.redo()}>Redo</button>
-        <button class="btn small flat bad" disabled={!Object.keys(p.chains[app.chain]).length} onclick={() => app.clearChain()}>Clear chain {app.chain + 1}</button>
+        {#if app.canRemoveChain && !Object.keys(p.chains[app.chain]).length}
+          <button class="btn small flat bad" onclick={() => app.removeChain()}>Remove chain {app.chain + 1}</button>
+        {:else}
+          <button class="btn small flat bad" disabled={!Object.keys(p.chains[app.chain]).length} onclick={() => app.clearChain()}>Clear chain {app.chain + 1}</button>
+        {/if}
         </div>
       </div>
       <Keyboard
@@ -180,9 +184,10 @@
           <span>{pad?.clips.length ? 'Then go to chain' : 'Go to chain'}</span>
           <div class="seg fill go" role="group" aria-label="Go to chain">
             <button aria-pressed={pad?.go === undefined} onclick={() => app.setGo(app.selectedKey!, undefined)}>Stay</button>
-            {#each { length: CHAINS } as _, i}
+            {#each p.chains as _, i}
               <button aria-label="Chain {i + 1}" aria-pressed={pad?.go === i} disabled={i === app.chain} onclick={() => app.setGo(app.selectedKey!, i)}>{i + 1}</button>
             {/each}
+            {#if app.canAddChain}<button aria-label="A new chain" title="Add a chain and go there" onclick={() => app.setGo(app.selectedKey!, 'new')}>+</button>{/if}
           </div>
           {#if pad?.go !== undefined}<p class="quiet">Works on the Perform page. Here the chain stays, so you can edit the key.</p>{/if}
         </div>
@@ -233,7 +238,8 @@
   .group { display: grid; gap: 6px; font-weight: 600; }
   .group p { font-weight: 500; font-size: 14px; }
   .side .seg button { font-size: 14px; }
+  .side .go { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); }
   .side .go button { padding-inline: 0; }
-  .side .go button:first-child { flex: 2 1 0; }
+  .side .go button:first-child { grid-column: span 2; }
   .side .go button:disabled { opacity: 0.3; }
 </style>

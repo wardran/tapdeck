@@ -2,7 +2,7 @@ import { analyse, colorOf, detectTempo, makePeaks, skipSilence, type Analysis, t
 import { encodeWav, engine } from './audio';
 import { pack, unpack } from './bundle';
 import { placeName, type Timing } from './grid';
-import { CHAINS, fillOrder } from './keys';
+import { CHAINS, fillOrder, MAX_CHAINS } from './keys';
 import { blankProject, newPad, readProject } from './project';
 import { splitQuick, splitWithModel, type Progress, type Stems } from './stems';
 import { store } from './storage';
@@ -173,6 +173,7 @@ class App {
     to.push(this.present);
     this.present = json;
     this.project = JSON.parse(json) as Project;
+    this.chain = Math.min(this.chain, this.project.chains.length - 1);
     this.selectedClips = this.selectedClips.filter((id) => this.clipById.has(id));
     this.flags();
     this.queueSave();
@@ -667,7 +668,11 @@ class App {
   lastLight: { effect: string; speed: number } | undefined;
 
   /** Makes a key lead to another chain, with or without a sound of its own. */
-  setGo(code: string, go: number | undefined) {
+  setGo(code: string, go: number | 'new' | undefined) {
+    if (go === 'new') {
+      if (!this.canAddChain) return;
+      go = this.project!.chains.push({}) - 1;
+    }
     const pads = this.project!.chains[this.chain];
     if (go !== undefined && !pads[code]) {
       pads[code] = { clips: [], mode: 'once', cut: 0, gain: 1, light: { effect: 'glow', color: 12, color2: 12, speed: 2 } };
@@ -707,16 +712,50 @@ class App {
     const total = queue.length;
     let chain = this.chain;
     const effects = ['ripple', 'cross', 'burst', 'diagonals', 'swirl', 'row', 'sparkle', 'column'];
-    for (; chain < CHAINS && queue.length; chain++) {
+    for (; chain < p.chains.length && queue.length; chain++) {
       for (const code of order) {
         if (!queue.length) break;
         if (p.chains[chain][code]) continue;
-        p.chains[chain][code] = newPad(queue.shift()!, this.lastLight ?? { effect: effects[chain] });
+        p.chains[chain][code] = newPad(queue.shift()!, this.lastLight ?? { effect: effects[chain % effects.length] });
       }
     }
     this.commit();
     const placed = total - queue.length;
     this.toast(queue.length ? `Placed ${plural(placed, 'clip')}. ${queue.length} did not fit.` : `Placed ${plural(placed, 'clip')}`, queue.length > 0);
+  }
+
+  get canAddChain() {
+    return (this.project?.chains.length ?? MAX_CHAINS) < MAX_CHAINS;
+  }
+
+  /** Adds an empty chain at the end and shows it. */
+  addChain() {
+    if (!this.canAddChain) return;
+    this.chain = this.project!.chains.push({}) - 1;
+    this.commit();
+  }
+
+  /** Only the last one goes, so no other chain changes its number. The first eight always stay. */
+  get canRemoveChain() {
+    const n = this.project?.chains.length ?? 0;
+    return n > CHAINS && this.chain === n - 1;
+  }
+
+  removeChain() {
+    if (!this.canRemoveChain) return;
+    const { chains } = this.project!;
+    const gone = this.chain;
+    this.chain = gone - 1;
+    chains.pop();
+    // Keys that led there stay where they are now.
+    for (const pads of chains) {
+      for (const code in pads) {
+        if (pads[code].go !== gone) continue;
+        delete pads[code].go;
+        if (!pads[code].clips.length) delete pads[code];
+      }
+    }
+    this.commit();
   }
 
   clearChain() {

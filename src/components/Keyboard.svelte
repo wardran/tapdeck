@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { drag } from '../lib/drag.svelte';
-  import { BOARD_H, BOARD_W, KEYS, chainOf } from '../lib/keys';
+  import { BOARD_H, BOARD_W, CHAINS, KEYS, chainOf } from '../lib/keys';
   import type { LightBoard } from '../lib/lights';
   import { keylights } from '../lib/keylights.svelte';
   import { player } from '../lib/player.svelte';
@@ -142,7 +142,7 @@
         class:empty={dimEmpty && chain < 0 && !pads[k.code]}
         class:selected={selected.includes(k.code)}
         class:over={drag.over === k.code}
-        class:hint={hint && (chain >= 0 ? hint.chain === chain && hint.chain !== app.chain : hint.code === k.code && hint.chain === app.chain)}
+        class:hint={hint && (chain >= 0 ? hint.chain === chain && hint.chain !== app.chain : hint.chain === app.chain ? hint.code === k.code : hint.chain >= CHAINS && go === hint.chain)}
         style:--x={k.x}
         style:--y={k.row}
         data-drop={chain >= 0 ? undefined : k.code}
@@ -212,7 +212,7 @@
   }
   /* A small copy of the chain key it stands in for. */
   .go {
-    position: absolute; right: 8%; top: 9%; width: calc(var(--u) * 0.27); height: calc(var(--u) * 0.27); border-radius: 50%;
+    position: absolute; right: 8%; top: 9%; min-width: calc(var(--u) * 0.27); height: calc(var(--u) * 0.27); padding: 0 calc(var(--u) * 0.05); border-radius: 1em;
     display: grid; place-items: center; font-size: max(9px, calc(var(--u) * 0.17)); font-weight: 700; line-height: 1;
     background: var(--accent); color: var(--on-accent);
   }

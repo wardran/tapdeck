@@ -40,7 +40,9 @@ export const KEYS: KeyPos[] = ROWS.flatMap(({ offset, keys }, row) =>
 
 export const BOARD_W = 12.5;
 export const BOARD_H = 4;
+/** Every project has the eight that keys 1 to 8 reach. Playing keys can lead to more. */
 export const CHAINS = 8;
+export const MAX_CHAINS = 32;
 
 export const KEY_INDEX = new Map(KEYS.map((k, i) => [k.code, i]));
 export const isKey = (code: string) => KEY_INDEX.has(code);

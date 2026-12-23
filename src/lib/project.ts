@@ -1,4 +1,4 @@
-import { CHAINS, isKey } from './keys';
+import { CHAINS, isKey, MAX_CHAINS } from './keys';
 import { PALETTE } from './palette';
 import type { Clip, DrawnEffect, Light, Pad, Project, Source, Take, TakeEvent } from './types';
 import { EFFECTS } from './lights';
@@ -60,6 +60,8 @@ export function readProject(raw: unknown): Project {
         Object.fromEntries(Object.entries(f).filter(([k]) => isKey(k)).map(([k, v]) => [k, color(v)]))),
     }));
   const effectIds = new Set<string>([...EFFECTS.map((e) => e.id), ...effects.map((e) => e.id)]);
+  const rawChains = list(p.chains, MAX_CHAINS);
+  while (rawChains.length < CHAINS) rawChains.push({});
   const readPad = (raw: unknown, chain: number): Pad => {
     const d = obj(raw);
     const l = obj(d.light);
@@ -68,14 +70,13 @@ export function readProject(raw: unknown): Project {
       mode: one(d.mode, ['once', 'hold', 'loop'], 'once'),
       cut: Math.round(num(d.cut, 0, 0, 4)),
       gain: num(d.gain, 1, 0, 2),
-      ...(Number.isInteger(d.go) && (d.go as number) >= 0 && (d.go as number) < CHAINS && d.go !== chain ? { go: d.go as number } : {}),
+      ...(Number.isInteger(d.go) && (d.go as number) >= 0 && (d.go as number) < rawChains.length && d.go !== chain ? { go: d.go as number } : {}),
       light: {
         effect: effectIds.has(l.effect as string) ? (l.effect as string) : 'glow',
         color: color(l.color), color2: color(l.color2), speed: num(l.speed, 1, 0.4, 2.5),
       },
     };
   };
-  const rawChains = list(p.chains, CHAINS);
   return {
     version: 1,
     id: p.id,
@@ -90,8 +91,8 @@ export function readProject(raw: unknown): Project {
     numberRow: one(p.numberRow, ['chains', 'pads'], 'chains'),
     sources,
     clips,
-    chains: Array.from({ length: CHAINS }, (_, i) =>
-      Object.fromEntries(Object.entries(rawChains[i] ?? {}).filter(([k]) => isKey(k)).map(([k, v]) => [k, readPad(v, i)]))),
+    chains: rawChains.map((pads, i) =>
+      Object.fromEntries(Object.entries(pads).filter(([k]) => isKey(k)).map(([k, v]) => [k, readPad(v, i)]))),
     effects,
     takes: list(p.takes, 200).map((t): Take => ({
       id: str(t.id, uid('t')), name: str(t.name, 'Take'), duration: num(t.duration, 0, 0, 1e5), keepsTurn: t.keepsTurn === true,
@@ -99,7 +100,7 @@ export function readProject(raw: unknown): Project {
         .filter((e) => (e.k === 'd' || e.k === 'u' || e.k === 'c') && (e.k === 'c' || isKey(e.code as string)))
         .map((e): TakeEvent => ({
           t: num(e.t, 0, 0, 1e5), k: e.k as TakeEvent['k'], code: str(e.code, ''),
-          chain: Math.round(num(e.chain, 0, 0, CHAINS - 1)),
+          chain: Math.round(num(e.chain, 0, 0, MAX_CHAINS - 1)),
         }))
         .sort((a, b) => a.t - b.t),
     })),

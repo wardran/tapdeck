@@ -199,7 +199,8 @@
 {/if}
 
 <style>
-  .app { display: flex; flex-direction: column; background: var(--desk); color: var(--ink); transition: background 500ms, color 300ms; }
+  /* Clip, not hidden: nothing may scroll the whole app, not even code. */
+  .app { overflow: clip; display: flex; flex-direction: column; background: var(--desk); color: var(--ink); transition: background 500ms, color 300ms; }
   header { display: flex; align-items: center; padding: 14px 24px 12px; }
   header.desktop { padding: 10px 10px 12px 24px; }
   header.mac { padding: 10px 24px 12px 88px; }

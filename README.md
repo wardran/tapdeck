@@ -31,7 +31,7 @@ The installers are not signed, so Windows and macOS warn about an unknown develo
 4. **Lights (F4).** Choose an effect and colours for each key, or draw your own frame by frame.
 5. **Perform (F5).** Play. Record takes, watch them back, and save them as WAV files.
 
-**Chains** work like the round buttons on a launchpad: keys 1 to 8 swap every other key to a new set of clips. You can turn this off in Map to play clips on 1 to 8 too. Any other key can change chain as well: pick it in Map and set Go to chain. It plays its clip first, if it has one.
+**Chains** work like the round buttons on a launchpad: keys 1 to 8 swap every other key to a new set of clips. You can turn this off in Map to play clips on 1 to 8 too. Any other key can change chain as well: pick it in Map and set Go to chain. It plays its clip first, if it has one. Keys 1 to 8 reach the first eight chains. Add more with + in Map, up to 32, and lead keys to them.
 
 **Cut groups** decide what stops what. Keys in the same group silence each other, so song clips follow on cleanly. Set drums to None so they ring over everything.
 

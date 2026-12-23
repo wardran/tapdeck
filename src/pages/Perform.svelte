@@ -5,6 +5,7 @@
   import Keyboard from '../components/Keyboard.svelte';
   import NoProject from '../components/NoProject.svelte';
   import { player } from '../lib/player.svelte';
+  import { CHAINS } from '../lib/keys';
   import { app } from '../lib/state.svelte';
   import { canExport, desktop } from '../lib/storage';
   import type { Take } from '../lib/types';
@@ -69,7 +70,7 @@
       {/if}
       <button class="btn" aria-pressed={player.showHint} disabled={!player.song} onclick={() => { player.showHint = !player.showHint; player.updateHint(); }}>Show the next key</button>
       <span class="grow"></span>
-      {#if p.numberRow === 'pads'}<Chains />{/if}
+      {#if p.numberRow === 'pads' || p.chains.length > CHAINS}<Chains line />{/if}
       <button class="btn" onclick={() => fullscreen(!app.full)}>{app.full ? 'Leave full screen' : 'Full screen'}</button>
     </div>
 

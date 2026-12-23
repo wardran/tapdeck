@@ -194,7 +194,8 @@ class Player {
       this.board.release(e.code);
       return;
     }
-    app.chain = e.chain;
+    // The take may be older than the removal of a chain.
+    app.chain = Math.min(e.chain, (app.project?.chains.length ?? 1) - 1);
     if (e.k === 'd') {
       this.down[e.code] = true;
       this.light(e.code, app.pad(e.code));
