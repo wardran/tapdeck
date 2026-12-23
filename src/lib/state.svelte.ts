@@ -71,6 +71,8 @@ class App {
   peaks = new Map<string, Peaks>();
   /** Songs already taken apart, kept until the project closes. */
   stems = new Map<string, { parts: Stems; quick: boolean }>();
+  /** The stage fills the whole screen. */
+  full = $state(false);
   splitting = $state<{ source: string; quick: boolean } & Progress>();
   private stopper?: AbortController;
 
@@ -502,7 +504,7 @@ class App {
         const pad = pads[code];
         if (!pad.clips.some((id) => gone.has(id))) continue;
         pad.clips = pad.clips.filter((id) => !gone.has(id));
-        if (!pad.clips.length) delete pads[code];
+        if (!pad.clips.length && pad.go === undefined) delete pads[code];
       }
     }
     this.selectedClips = this.selectedClips.filter((id) => !gone.has(id));
@@ -663,6 +665,20 @@ class App {
 
   /** New pads borrow the effect used last, so a look carries across the board. */
   lastLight: { effect: string; speed: number } | undefined;
+
+  /** Makes a key lead to another chain, with or without a sound of its own. */
+  setGo(code: string, go: number | undefined) {
+    const pads = this.project!.chains[this.chain];
+    if (go !== undefined && !pads[code]) {
+      pads[code] = { clips: [], mode: 'once', cut: 0, gain: 1, light: { effect: 'glow', color: 12, color2: 12, speed: 2 } };
+    }
+    const pad = pads[code];
+    if (!pad) return;
+    if (go === undefined) delete pad.go;
+    else pad.go = go;
+    if (!pad.clips.length && pad.go === undefined) delete pads[code];
+    this.commit();
+  }
 
   clearPad(code: string) {
     delete this.project!.chains[this.chain][code];

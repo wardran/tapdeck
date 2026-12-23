@@ -1,5 +1,5 @@
 import { Stretcher } from './stretch';
-import type { Clip, Pad, Project, TakeEvent } from './types';
+import type { Clip, Pad, Project, Take, TakeEvent } from './types';
 import { fadesOf } from './util';
 
 /** Soft ceiling: untouched up to 0.8, then rounds off instead of clipping. Adds no delay. */
@@ -45,7 +45,10 @@ const TAIL = 0.006;
 export class Deck {
   chain = 0;
   private voices = new Set<Voice>();
+  /** Which clip is next on every key, chain by chain. Keys keep their place while other chains play. */
   private turn = new Map<string, number>();
+  /** Older takes were played with keys that started over at every change of chain. */
+  private startsOver = false;
   private held = new Map<string, Voice>();
 
   constructor(
@@ -54,21 +57,23 @@ export class Deck {
     private buffers: Map<string, AudioBuffer>,
   ) {}
 
-  reset(chain = 0) {
+  /** Silence, and every key back to its first clip. */
+  reset(chain = 0, startsOver = false) {
     this.stopAll();
     this.turn.clear();
     this.chain = chain;
+    this.startsOver = startsOver;
   }
 
   setChain(chain: number) {
     if (chain === this.chain) return;
     this.chain = chain;
-    this.turn.clear();
+    if (this.startsOver) this.turn.clear();
   }
 
   /** The clip the next press of this pad will play. */
-  peek(pad: Pad, code: string): string | undefined {
-    return pad.clips[(this.turn.get(code) ?? 0) % pad.clips.length];
+  private peek(pad: Pad, place: string): string | undefined {
+    return pad.clips[(this.turn.get(place) ?? 0) % pad.clips.length];
   }
 
   press(project: Project, code: string, at = 0, forced?: string): Clip | undefined {
@@ -83,8 +88,9 @@ export class Deck {
       }
     }
 
-    const id = forced ?? this.peek(pad, code);
-    this.turn.set(code, ((this.turn.get(code) ?? 0) + 1) % pad.clips.length);
+    const place = `${this.chain} ${code}`;
+    const id = forced ?? this.peek(pad, place);
+    this.turn.set(place, ((this.turn.get(place) ?? 0) + 1) % pad.clips.length);
     const clip = project.clips.find((c) => c.id === id);
     if (!clip) return;
 
@@ -325,13 +331,13 @@ export const engine = new Engine();
 /** Plays a take faster than real time into a buffer, for the WAV export. */
 export async function renderTake(
   project: Project,
-  events: TakeEvent[],
-  duration: number,
+  { events, duration, keepsTurn }: Pick<Take, 'events' | 'duration' | 'keepsTurn'>,
   buffers: Map<string, AudioBuffer>,
 ): Promise<AudioBuffer> {
   const rate = 44100;
   const ctx = new OfflineAudioContext(2, Math.ceil((duration + 1) * rate), rate);
   const deck = new Deck(ctx, masterChain(ctx, 1), buffers);
+  deck.reset(0, !keepsTurn);
   for (const e of events) runEvent(deck, project, e, e.t);
   return ctx.startRendering();
 }

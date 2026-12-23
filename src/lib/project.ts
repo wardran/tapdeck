@@ -60,7 +60,7 @@ export function readProject(raw: unknown): Project {
         Object.fromEntries(Object.entries(f).filter(([k]) => isKey(k)).map(([k, v]) => [k, color(v)]))),
     }));
   const effectIds = new Set<string>([...EFFECTS.map((e) => e.id), ...effects.map((e) => e.id)]);
-  const readPad = (raw: unknown): Pad => {
+  const readPad = (raw: unknown, chain: number): Pad => {
     const d = obj(raw);
     const l = obj(d.light);
     return {
@@ -68,6 +68,7 @@ export function readProject(raw: unknown): Project {
       mode: one(d.mode, ['once', 'hold', 'loop'], 'once'),
       cut: Math.round(num(d.cut, 0, 0, 4)),
       gain: num(d.gain, 1, 0, 2),
+      ...(Number.isInteger(d.go) && (d.go as number) >= 0 && (d.go as number) < CHAINS && d.go !== chain ? { go: d.go as number } : {}),
       light: {
         effect: effectIds.has(l.effect as string) ? (l.effect as string) : 'glow',
         color: color(l.color), color2: color(l.color2), speed: num(l.speed, 1, 0.4, 2.5),
@@ -90,10 +91,10 @@ export function readProject(raw: unknown): Project {
     sources,
     clips,
     chains: Array.from({ length: CHAINS }, (_, i) =>
-      Object.fromEntries(Object.entries(rawChains[i] ?? {}).filter(([k]) => isKey(k)).map(([k, v]) => [k, readPad(v)]))),
+      Object.fromEntries(Object.entries(rawChains[i] ?? {}).filter(([k]) => isKey(k)).map(([k, v]) => [k, readPad(v, i)]))),
     effects,
     takes: list(p.takes, 200).map((t): Take => ({
-      id: str(t.id, uid('t')), name: str(t.name, 'Take'), duration: num(t.duration, 0, 0, 1e5),
+      id: str(t.id, uid('t')), name: str(t.name, 'Take'), duration: num(t.duration, 0, 0, 1e5), keepsTurn: t.keepsTurn === true,
       events: list(t.events, 100_000)
         .filter((e) => (e.k === 'd' || e.k === 'u' || e.k === 'c') && (e.k === 'c' || isKey(e.code as string)))
         .map((e): TakeEvent => ({

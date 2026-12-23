@@ -14,7 +14,6 @@
   const takes = $derived<Take[]>([...(player.song ? [player.song] : []), ...(p?.takes ?? [])]);
   const mapped = $derived(p?.chains.some((c) => Object.keys(c).length));
   let elapsed = $state(0);
-  let full = $state(false);
 
   $effect(() => {
     if (!player.recording) return;
@@ -25,7 +24,7 @@
   });
 
   async function fullscreen(on: boolean) {
-    full = on;
+    app.full = on;
     try {
       if (desktop) await getCurrentWindow().setFullscreen(on);
       else if (on) await document.documentElement.requestFullscreen();
@@ -37,17 +36,17 @@
 
   onMount(() => {
     player.updateHint();
-    const changed = () => { if (!desktop && !document.fullscreenElement) full = false; };
+    const changed = () => { if (!desktop && !document.fullscreenElement) app.full = false; };
     document.addEventListener('fullscreenchange', changed);
     return () => {
       document.removeEventListener('fullscreenchange', changed);
-      if (full) void fullscreen(false);
+      if (app.full) void fullscreen(false);
     };
   });
 
   function keydown(e: KeyboardEvent) {
     if (e.target instanceof HTMLInputElement) return;
-    if (e.code === 'Escape' && full) void fullscreen(false);
+    if (e.code === 'Escape' && app.full) void fullscreen(false);
     if (e.code === 'Enter' && p && !(e.target as HTMLElement).matches?.('button:focus-visible')) {
       e.preventDefault();
       if (player.recording) player.finish();
@@ -61,7 +60,7 @@
 {#if !p}
   <NoProject what="Perform is where you play." />
 {:else}
-  <div class="stage" class:full>
+  <div class="stage" class:full={app.full}>
     <div class="row bar">
       {#if player.recording}
         <button class="btn rec on" onclick={() => player.finish()}><i></i>Stop recording <span class="num">{time(elapsed)}</span></button>
@@ -71,13 +70,13 @@
       <button class="btn" aria-pressed={player.showHint} disabled={!player.song} onclick={() => { player.showHint = !player.showHint; player.updateHint(); }}>Show the next key</button>
       <span class="grow"></span>
       {#if p.numberRow === 'pads'}<Chains />{/if}
-      <button class="btn" onclick={() => fullscreen(!full)}>{full ? 'Leave full screen' : 'Full screen'}</button>
+      <button class="btn" onclick={() => fullscreen(!app.full)}>{app.full ? 'Leave full screen' : 'Full screen'}</button>
     </div>
 
     <div class="board">
       <Keyboard board={player.board} pads={p.chains[app.chain]} dimEmpty names={app.settings.legends === 'names'} down={player.down} space
         hint={player.showHint ? player.hint : undefined}
-        ondown={(code) => player.press(code)} onup={(code) => player.release(code)} onspace={() => player.stopAll()}
+        ondown={(code) => player.press(code)} onup={(code) => player.release(code)} onspace={() => player.stopKey()}
       />
       {#if !mapped}
         <div class="empty"><h1>No clips on the keys yet</h1><button class="btn main" onclick={() => (app.page = p.clips.length ? 'map' : 'chop')}>{p.clips.length ? 'Go to Map' : 'Go to Chop'}</button></div>

@@ -44,9 +44,12 @@ class Player {
     this.down[code] = true;
     engine.live.setChain(app.chain);
     const clip = engine.live.press(p, code);
-    this.light(code, app.pad(code));
+    const pad = app.pad(code);
+    this.light(code, pad);
     this.note({ t: 0, k: 'd', code, chain: app.chain });
     if (clip) this.updateHint(clip.id);
+    // Only on stage. On the other pages a key has to stay in view to be edited.
+    if (pad?.go !== undefined && app.page === 'perform') this.setChain(pad.go);
   }
 
   release(code: string) {
@@ -75,6 +78,12 @@ class Player {
     engine.live.stopAll();
     engine.tape.stopAll();
     this.board.clear();
+  }
+
+  /** The stop key: also takes every key back to its first clip. A recording can't hear that, so it leaves them. */
+  stopKey() {
+    this.stopAll();
+    if (!this.recording) engine.live.reset(app.chain);
   }
 
   private light(code: string, pad?: Pad) {
@@ -139,6 +148,7 @@ class Player {
       name: `Take ${p.takes.length + 1}`,
       duration: Math.max(engine.ctx.currentTime - this.zero, 0.2),
       events: this.events,
+      keepsTurn: true,
     });
     app.commit();
   }
@@ -151,7 +161,7 @@ class Player {
     if (this.recording) this.finish();
     this.stopAll();
     engine.wake();
-    engine.tape.reset(take.events.find((e) => e.k !== 'u')?.chain ?? 0);
+    engine.tape.reset(take.events.find((e) => e.k !== 'u')?.chain ?? 0, !take.keepsTurn);
     this.playing = take.id;
     this.position = 0;
     const startAt = engine.ctx.currentTime + 0.15;
@@ -208,7 +218,7 @@ class Player {
     if (!p || app.busy) return;
     app.busy = 'Rendering the audio';
     try {
-      const wav = encodeWav(await renderTake($state.snapshot(p) as typeof p, take.events, take.duration, engine.buffers));
+      const wav = encodeWav(await renderTake($state.snapshot(p) as typeof p, take, engine.buffers));
       app.busy = 'Saving';
       if (await store.exportFile(`${fileSafe(`${p.name} - ${take.name}`)}.wav`, 'WAV audio', wav)) app.toast('Saved the WAV file');
     } catch (e) {

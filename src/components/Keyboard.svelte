@@ -131,6 +131,7 @@
     ></canvas>
     {#each KEYS as k, i (k.code)}
       {@const chain = isChain(k.code) ? chainOf(k.code) : -1}
+      {@const go = chain < 0 && !cells ? pads[k.code]?.go : undefined}
       <button
         {@attach (el) => { lamps[i] = el as HTMLElement; }}
         class="key"
@@ -145,7 +146,7 @@
         style:--x={k.x}
         style:--y={k.row}
         data-drop={chain >= 0 ? undefined : k.code}
-        aria-label={chain >= 0 ? `Chain ${chain + 1}` : clipName(k.code) ? `${label(k)}, ${clipName(k.code)}` : label(k)}
+        aria-label={chain >= 0 ? `Chain ${chain + 1}` : [label(k), clipName(k.code), go === undefined ? '' : `then chain ${go + 1}`].filter(Boolean).join(', ')}
         tabindex="-1"
         onpointerdown={(e) => {
           if (e.button !== 0) return;
@@ -159,6 +160,7 @@
         <span class="cap">
           <span class="lamp"></span>
           <span class="legend">{label(k)}</span>
+          {#if go !== undefined}<span class="go">{go + 1}</span>{/if}
           {#if names && pads[k.code] && chain < 0}<span class="name">{clipName(k.code)}</span>{/if}
         </span>
       </button>
@@ -207,6 +209,12 @@
     position: absolute; left: 10%; right: 6%; bottom: 8%; font-size: clamp(9px, calc(var(--u) * 0.185), 15px); font-weight: 600; line-height: 1.1;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left;
     color: color-mix(in srgb, #0a0c26 var(--l), var(--cap-ink));
+  }
+  /* A small copy of the chain key it stands in for. */
+  .go {
+    position: absolute; right: 8%; top: 9%; width: calc(var(--u) * 0.27); height: calc(var(--u) * 0.27); border-radius: 50%;
+    display: grid; place-items: center; font-size: max(9px, calc(var(--u) * 0.17)); font-weight: 700; line-height: 1;
+    background: var(--accent); color: var(--on-accent);
   }
   .empty .legend { opacity: 0.4; }
   .selected .cap, .over .cap { outline: calc(var(--u) * 0.055) solid var(--accent); outline-offset: calc(var(--u) * -0.01); }

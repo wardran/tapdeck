@@ -36,7 +36,7 @@
   const keys: [string[], string][] = [
     [['F1', 'to', 'F6'], 'Switch page. On a small keyboard, Ctrl and 1 to 6'],
     [['1', 'to', '8'], 'Change chain'],
-    [['Space'], 'Stop all sound. In Chop, play or pause'],
+    [['Space'], 'Stop all sound and start keys from their first clip. In Chop, play or pause'],
     [['Enter'], 'Start or stop recording, in Perform'],
     [['C'], 'Cut at the playhead, in Chop. Works while the song plays'],
     [['[', ']'], 'Fewer or more grid lines, in Chop'],

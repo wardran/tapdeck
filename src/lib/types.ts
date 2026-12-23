@@ -45,6 +45,8 @@ export interface Pad {
   cut: number;
   gain: number;
   light: Light;
+  /** The chain a press leads to. Without it the chain stays. A key with this may have no clips. */
+  go?: number;
 }
 
 /** A light show drawn frame by frame: key code to palette index. */
@@ -70,6 +72,8 @@ export interface Take {
   name: string;
   duration: number;
   events: TakeEvent[];
+  /** Keys kept their place in turn across chains. Takes from before that lack it. */
+  keepsTurn?: boolean;
 }
 
 /** Where the tempo changes. */

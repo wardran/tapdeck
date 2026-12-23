@@ -58,7 +58,21 @@
   const typing = (t: EventTarget | null) =>
     t instanceof HTMLElement && (t.isContentEditable || t instanceof HTMLSelectElement || (t instanceof HTMLInputElement && t.type !== 'range'));
 
+  /** The app runs in a web view, whose own menu has no place here. Text fields keep theirs, for pasting. */
+  function contextmenu(e: MouseEvent) {
+    if (!typing(e.target)) e.preventDefault();
+  }
+
+  /** Browser shortcuts that would reload the app, print it or search in it. */
+  function browserKey(e: KeyboardEvent): boolean {
+    if (!desktop) return false;
+    if (e.ctrlKey || e.metaKey) return ['KeyR', 'KeyP', 'KeyF', 'KeyG', 'KeyS', 'KeyU', 'KeyJ', 'KeyH', 'KeyO'].includes(e.code);
+    if (e.altKey) return e.code === 'ArrowLeft' || e.code === 'ArrowRight';
+    return ['F3', 'F5', 'F7', 'BrowserBack', 'BrowserForward', 'BrowserRefresh'].includes(e.code);
+  }
+
   function keydown(e: KeyboardEvent) {
+    if (browserKey(e)) e.preventDefault();
     if (app.confirm || app.busy) return;
     // Small keyboards have no F keys, so Ctrl or Cmd with a number works too.
     const mod = e.ctrlKey || e.metaKey;
@@ -85,7 +99,7 @@
       // A button reached with Tab still answers to Space.
       if ((e.target as HTMLElement).matches?.('button:focus-visible')) return;
       e.preventDefault();
-      player.stopAll();
+      player.stopKey();
       return;
     }
     if (!isKey(e.code)) return;
@@ -135,7 +149,7 @@
   });
 </script>
 
-<svelte:window bind:innerWidth={width} bind:innerHeight={height} onkeydown={keydown} onkeyup={(e) => player.release(e.code)} onblur={() => player.releaseAll()} />
+<svelte:window oncontextmenu={contextmenu} bind:innerWidth={width} bind:innerHeight={height} onkeydown={keydown} onkeyup={(e) => player.release(e.code)} onblur={() => player.releaseAll()} />
 
 <div class="app" style:zoom style:height="{height / zoom}px">
   <header class:mac class:desktop data-tauri-drag-region>
@@ -153,7 +167,7 @@
         </button>
       {/each}
     </nav>
-    {#if desktop && !mac}<WindowButtons />{/if}
+    {#if desktop && !mac && !app.full}<WindowButtons />{/if}
   </header>
   <main>
     {#if app.ready}<View />{/if}

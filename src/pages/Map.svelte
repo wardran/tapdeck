@@ -5,7 +5,7 @@
   import NoProject from '../components/NoProject.svelte';
   import { engine } from '../lib/audio';
   import { drag } from '../lib/drag.svelte';
-  import { KEYS } from '../lib/keys';
+  import { CHAINS, KEYS } from '../lib/keys';
   import { hex } from '../lib/palette';
   import { player } from '../lib/player.svelte';
   import { app } from '../lib/state.svelte';
@@ -123,8 +123,8 @@
         ondown={(code, e) => {
           if (!tap(code, e.shiftKey)) player.press(code);
           const from = app.pad(code);
-          const clip = from && app.clipById.get(from.clips[0]);
-          if (clip) drag.start(e, clip.name, from.light.color, (to) => app.movePad(code, to));
+          const clip = from?.clips.length ? app.clipById.get(from.clips[0]) : undefined;
+          if (from) drag.start(e, clip?.name ?? `Chain ${(from.go ?? 0) + 1}`, from.light.color, (to) => app.movePad(code, to));
         }}
         onup={(code) => player.release(code)}
       />
@@ -142,9 +142,9 @@
     <aside class="panel side">
       {#if app.selectedKey}
         <div class="row"><span class="bigkey">{legend(app.selectedKey)}</span>
-          <h2 class="grow">{pad ? (pad.clips.length > 1 ? `${pad.clips.length} clips in turn` : 'Plays this clip') : 'Nothing here yet'}</h2>
+          <h2 class="grow">{pad?.clips.length ? (pad.clips.length > 1 ? `${pad.clips.length} clips in turn` : 'Plays this clip') : pad ? 'Only changes chain' : 'Nothing here yet'}</h2>
         </div>
-        {#if pad}
+        {#if pad?.clips.length}
           <ol>
             {#each pad.clips as id, i (`${id}-${i}`)}
               {@const c = app.clipById.get(id)}
@@ -173,12 +173,24 @@
           <label class="group">Volume {Math.round(pad.gain * 100)}%
             <input type="range" min="0" max="2" step="0.01" bind:value={pad.gain} onchange={() => app.commit()} />
           </label>
+        {:else}
+          <p class="quiet">Pick a clip on the left and press <kbd>{legend(app.selectedKey)}</kbd> to put it here.</p>
+        {/if}
+        <div class="group">
+          <span>{pad?.clips.length ? 'Then go to chain' : 'Go to chain'}</span>
+          <div class="seg fill go" role="group" aria-label="Go to chain">
+            <button aria-pressed={pad?.go === undefined} onclick={() => app.setGo(app.selectedKey!, undefined)}>Stay</button>
+            {#each { length: CHAINS } as _, i}
+              <button aria-label="Chain {i + 1}" aria-pressed={pad?.go === i} disabled={i === app.chain} onclick={() => app.setGo(app.selectedKey!, i)}>{i + 1}</button>
+            {/each}
+          </div>
+          {#if pad?.go !== undefined}<p class="quiet">Works on the Perform page. Here the chain stays, so you can edit the key.</p>{/if}
+        </div>
+        {#if pad}
           <div class="row">
             <button class="btn small" onclick={() => (app.page = 'lights')}>Edit its light</button>
             <button class="btn small bad" onclick={() => app.selectedKey && app.clearPad(app.selectedKey)}>Clear key</button>
           </div>
-        {:else}
-          <p class="quiet">Pick a clip on the left and press <kbd>{legend(app.selectedKey)}</kbd> to put it here.</p>
         {/if}
       {:else}
         <h2>No key selected</h2>
@@ -221,4 +233,7 @@
   .group { display: grid; gap: 6px; font-weight: 600; }
   .group p { font-weight: 500; font-size: 14px; }
   .side .seg button { font-size: 14px; }
+  .side .go button { padding-inline: 0; }
+  .side .go button:first-child { flex: 2 1 0; }
+  .side .go button:disabled { opacity: 0.3; }
 </style>
