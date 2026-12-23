@@ -90,3 +90,7 @@ The Redragon lighting follows protocol notes from four MIT-licensed projects: [r
 Stems are separated by [SCNet](https://github.com/starrytong/SCNet) (MIT, code and weights), from the weights published in [Music-Source-Separation-Training](https://github.com/ZFTurbo/Music-Source-Separation-Training) (MIT) and converted with a script from [@audio/neural-separate](https://github.com/audiojs/neural) (MIT). It runs on [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT).
 
 Everything else Tapdeck is built with, and all the licences, are in [public/licences.txt](public/licences.txt). The app shows them in Settings.
+
+## Licence
+
+Tapdeck is open source under the [MIT licence](LICENSE): use it, change it and share it, as long as the licence and the name in it stay with it. The parts by other people keep their own licences, listed in [public/licences.txt](public/licences.txt).
