@@ -80,10 +80,6 @@ export interface Take {
   keepsTurn?: boolean;
   /** How each clip was played, by clip id. Used once a clip is on no key any more. */
   styles?: Record<string, PadStyle>;
-  /** Lines per beat its presses snap to. Without it the take sounds as it was played. */
-  snap?: number;
-  /** The metronome it was played to: the tempo, and where one of its beats was heard. */
-  beat?: { bpm: number; at: number };
 }
 
 /** Where the tempo changes. */

@@ -60,14 +60,6 @@ class Metronome {
     this.run = undefined;
     this.beat = -1;
   }
-
-  /** The tempo, and the beat closest to a press, in seconds from it. A player goes by what they hear, so by the click as it reaches the ear. */
-  near(press: number): { bpm: number; at: number } | undefined {
-    if (!this.run || !app.project) return;
-    const length = beatLength();
-    const off = this.run.next + engine.lag - press;
-    return { bpm: app.project.bpm, at: off - Math.round(off / length) * length };
-  }
 }
 
 function click(out: AudioNode, at: number, strong: boolean) {

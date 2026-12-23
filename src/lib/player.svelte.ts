@@ -3,7 +3,6 @@ import { chainOf, isKey } from './keys';
 import { LightBoard } from './lights';
 import { metronome } from './metronome.svelte';
 import { songTake } from './project';
-import { snapTake } from './snap';
 import { app, fileSafe } from './state.svelte';
 import { store } from './storage';
 import type { PadStyle, Take, TakeEvent } from './types';
@@ -37,7 +36,6 @@ class Player {
 
   private events: TakeEvent[] = [];
   private styles: Record<string, PadStyle> = {};
-  private beat: Take['beat'];
   private zero = 0;
   private run?: Run;
 
@@ -136,7 +134,6 @@ class Player {
     engine.live.reset(app.chain);
     this.events = [{ t: 0, k: 'c', code: '', chain: app.chain }];
     this.styles = {};
-    this.beat = undefined;
     this.zero = 0;
     this.recording = true;
     metronome.start();
@@ -153,7 +150,6 @@ class Player {
         return;
       }
       this.zero = now;
-      this.beat = metronome.near(now);
     }
     this.events.push({ ...e, t: Math.max(0, now - this.zero) });
   }
@@ -176,20 +172,18 @@ class Player {
       events: this.events,
       keepsTurn: true,
       styles: this.styles,
-      ...(this.beat ? { beat: this.beat } : {}),
     });
     app.commit();
   }
 
   // Playing takes
 
-  playTake(recorded: Take) {
+  playTake(take: Take) {
     const p = app.project;
     if (!p) return;
     if (this.recording) this.finish();
     this.stopAll();
     metronome.rest();
-    const take = snapTake(p, recorded);
     engine.wake();
     engine.tape.reset(take.events.find((e) => e.k !== 'u')?.chain ?? 0, !take.keepsTurn);
     this.playing = take.id;
@@ -253,8 +247,7 @@ class Player {
     if (!p || app.busy) return;
     app.busy = 'Rendering the audio';
     try {
-      const project = $state.snapshot(p) as typeof p;
-      const wav = encodeWav(await renderTake(project, snapTake(project, take), engine.buffers));
+      const wav = encodeWav(await renderTake($state.snapshot(p) as typeof p, take, engine.buffers));
       app.busy = 'Saving';
       if (await store.exportFile(`${fileSafe(`${p.name} - ${take.name}`)}.wav`, 'WAV audio', wav)) app.toast('Saved the WAV file');
     } catch (e) {

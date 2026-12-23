@@ -29,7 +29,7 @@ The installers are not signed, so Windows and macOS warn about an unknown develo
 2. **Chop (F2).** Press Play and check the numbered lines match the beat. If not, set the tempo and offset under Timing, or put the playhead on the first beat and choose Start bar 1 at the playhead. If the tempo changes later in the song, add a timing point there. The speed buttons slow the song down without changing its pitch. Pick how finely to split each beat, from 1/1 to 1/16, then click the waveform to cut. Cuts snap to the lines. You can also press C along with the song. Right-click a cut to remove it, or drag it to move it. Drag across clips to select several, then delete or join them. Hold Alt to ignore the grid. Pick a clip to give it a fade in and a fade out, with the sliders or by dragging the round handles on the waveform. Split into stems takes the song apart, and any mix of the parts can become a new stem that stays lined up with the song.
 3. **Map (F3).** Put clips on keys. Pick one and press a key, drag it over, or let Tapdeck place them all. A key can hold several clips that play in turn.
 4. **Lights (F4).** Choose an effect and colours for each key, or draw your own frame by frame.
-5. **Perform (F5).** Play. Record takes, watch them back, and save them as WAV files. A take keeps its clips when you move keys around later. Turn on Metronome to hear the beat while you play. It isn't recorded, and a take starts with your first key, so count yourself in for as long as you like. If a take is a little uneven, choose Snap on it to move every press onto the beat, or As played to go back.
+5. **Perform (F5).** Play. Record takes, watch them back, and save them as WAV files. A take keeps its clips when you move keys around later. Turn on Metronome to hear the beat while you play. It isn't recorded, and a take starts with your first key, so count yourself in for as long as you like.
 
 **Chains** work like the round buttons on a launchpad: keys 1 to 8 swap every other key to a new set of clips. You can turn this off in Map to play clips on 1 to 8 too. Any other key can change chain as well: pick it in Map and set Go to chain. It plays its clip first, if it has one. Keys 1 to 8 reach the first eight chains. Add more with + in Map, up to 32, and lead keys to them.
 
@@ -75,7 +75,7 @@ KERNEL=="hidraw*", ATTRS{idVendor}=="258a", ATTRS{idProduct}=="0049", TAG+="uacc
 | `src/lib/stretch.ts` | Slowing a song down without changing its pitch |
 | `src/lib/lights.ts` | Light effects. Add one by extending `EffectId`, `EFFECTS`, `LIFE` and `sample` |
 | `src/lib/player.svelte.ts` | Key presses, recording and playing takes |
-| `src/lib/snap.ts`, `metronome.svelte.ts` | Moving a take's presses onto the beat; the click to play to |
+| `src/lib/metronome.svelte.ts` | The click to play to |
 | `src/lib/state.svelte.ts` | The open project, undo and saving |
 | `src/lib/keylights.svelte.ts` | Turning the lights on screen into colours for real keys |
 | `src-tauri/src/keylights` | Sending them, one file per kind of keyboard. Add one by implementing `Board` and listing it in `finder` |
