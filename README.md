@@ -67,6 +67,7 @@ KERNEL=="hidraw*", ATTRS{idVendor}=="258a", ATTRS{idProduct}=="0049", TAG+="uacc
 | `src/components` | The keyboard, waveform and other shared parts |
 | `src/lib/audio.ts` | Playing clips, loops and cut groups; rendering WAV files |
 | `src/lib/analysis.ts` | Finding the tempo and bars, colouring clips by sound |
+| `src-tauri/src/updates.rs` | Finding, checking and installing new versions |
 | `src/lib/grid.ts` | The beat grid: timing points, snapping, naming clips by place |
 | `src/lib/stems/net.ts`, `net.worker.ts` | Taking a song apart with the SCNet model, on this computer |
 | `src/lib/stems/split.ts` | The quick, rougher way, without a model |

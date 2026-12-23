@@ -17,16 +17,40 @@ jobs:
           node-version: 22
       - name: Build
         run: |
-          file=$(git ls-files '*package.json' | head -n 1)
-          if [ -z "$file" ]; then echo "The Tapdeck files are not in this repository"; exit 1; fi
           mkdir -p installer
-          out="$PWD/installer"
-          cd "$(dirname "$file")"
           npm ci
           npm run tauri build -- --bundles nsis
-          cp src-tauri/target/release/bundle/nsis/*.exe "$out/"
+          cp src-tauri/target/release/bundle/nsis/*.exe installer/
       - uses: actions/upload-artifact@v4
         with:
           name: tapdeck-windows
           path: installer
           if-no-files-found: error
+
+  # A new version number on main becomes a release, which the app offers as an update.
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tapdeck-windows
+          path: installer
+      - name: Publish if the version is new
+        run: |
+          version=$(jq -r .version src-tauri/tauri.conf.json)
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "Version $version is already out"
+            exit 0
+          fi
+          test -f "installer/Tapdeck_${version}_x64-setup.exe"
+          awk -v v="## $version" '$0 == v { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "CHANGELOG.md says nothing about $version"; exit 1; }
+          gh release create "v$version" "installer/Tapdeck_${version}_x64-setup.exe" \
+            --target "$GITHUB_SHA" --title "Tapdeck $version" --notes-file notes.md --latest

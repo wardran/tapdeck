@@ -1,6 +1,6 @@
 [package]
 name = "tapdeck"
-version = "0.8.0"
+version = "0.9.0"
 description = "Turn your keyboard into a launchpad"
 edition = "2021"
 rust-version = "1.77"
@@ -20,9 +20,15 @@ percent-encoding = "2"
 serde = { version = "1", features = ["derive"] }
 # Talks to the keyboard over USB. The Mac option leaves typing alone while it does.
 hidapi = { version = "2.6", features = ["macos-shared-device"] }
+ureq = { version = "3", features = ["json"] }
+sha2 = "0.10.9"
 
 [profile.release]
 codegen-units = 1
 lto = "thin"
 opt-level = "s"
 strip = true
+
+[features]
+# Lets the app be pointed at a pretend GitHub, to try an update end to end.
+test-updates = []

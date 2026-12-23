@@ -9,7 +9,15 @@ A launchpad for the computer keyboard: import a song, chop it into clips, put th
 - `cd src-tauri && cargo test --locked`
 - `npx vite build --mode preview-page` makes `dist-preview/`, a browser version without files on disk, exporting or keyboard lights
 
-TypeScript is pinned to 5.9, because svelte-check doesn't work with 7. When releasing, set the version in `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock` and `src-tauri/tauri.conf.json`.
+TypeScript is pinned to 5.9, because svelte-check doesn't work with 7.
+
+## Releasing
+
+A new version number pushed to `main` is a release: GitHub Actions builds the installer and publishes it, and every installed Tapdeck offers it as an update. So test first, and leave the number alone for changes that aren't ready.
+
+1. Add a `## x.y.z` section at the top of `CHANGELOG.md`. The app shows those lines, so keep them short and plain. The release fails without it.
+2. Set the version in `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock` and `src-tauri/tauri.conf.json`.
+3. Push. The app reads the latest release from `api.github.com`, so the repository has to be public.
 
 ## Where things are
 
@@ -20,6 +28,7 @@ The README has a table of the main files. In short:
 - `src/lib/audio.ts`: `Deck` plays pads. Live playing, takes and WAV export each have their own, so all three must behave alike.
 - `src/lib/player.svelte.ts`: key presses into sound, light and recordings.
 - `src/lib/stems/`: `net.ts` splits songs with the SCNet model (`public/stems/scnet.bin`), `split.ts` is the quick way without a model.
+- `src-tauri/src/updates.rs` and `src/lib/updater.svelte.ts`: finding, checking and installing updates. Building with `--features test-updates` lets `TAPDECK_TEST_UPDATES` point the app at a pretend GitHub.
 - `src-tauri/src/keylights/`: real keyboard lights, one file per kind of keyboard, listed in `finder` in `mod.rs`.
 
 ## How it should behave

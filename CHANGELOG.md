@@ -1,0 +1,16 @@
+# What's new
+
+The newest version's list is shown in the app when it offers the update. Keep it short and plain.
+
+## 0.9.0
+
+- Tapdeck can now update itself. When there's a new version, it asks, and does the rest.
+
+## 0.8.0
+
+- Up to 32 chains. Lead any key to a new one with + in Map.
+
+## 0.7.0
+
+- Any key can play its clip and change chain in the same press.
+- Keys with several clips keep their place when you change chain. Space takes them back to the first clip.

@@ -122,4 +122,6 @@ export interface Settings {
   keyBrightness: number;
   /** The even light under keys that are not playing. */
   keyBase: number;
+  /** Look for a new version when the app opens. */
+  updates: boolean;
 }

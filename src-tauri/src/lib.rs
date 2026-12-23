@@ -1,24 +1,26 @@
 //! The part of Tapdeck that needs the computer itself. Everything musical happens
 //! in the webview; this side stores projects, writes the files the user exports
-//! and lights up the keyboard (see `keylights`).
+//! and lights up the keyboard (see `keylights`). It also updates the app (see `updates`).
 //!
 //! Layout inside the app data folder:
 //!   projects/<project id>/project.json
 //!   projects/<project id>/audio/<file>
 
 mod keylights;
+mod updates;
 
 use std::{fs, path::PathBuf};
 
 use percent_encoding::percent_decode_str;
 use serde_json::Value;
 use tauri::{
-    ipc::{InvokeBody, Request, Response},
+    ipc::{Channel, InvokeBody, Request, Response},
     AppHandle, Manager, RunEvent, State,
 };
 use tauri_plugin_dialog::DialogExt;
 
 use keylights::{KeyLights, Route, Status};
+use updates::{Update, Updates};
 
 type Res<T> = Result<T, String>;
 
@@ -172,11 +174,50 @@ async fn keylights_status(lights: State<'_, KeyLights>) -> Res<Status> {
     Ok(lights.status())
 }
 
+/// This version, and whether it can update itself.
+#[tauri::command]
+fn update_about(app: AppHandle) -> (String, bool) {
+    (app.package_info().version.to_string(), updates::supported())
+}
+
+/// Runs slow work off the main thread, so the window stays quick.
+async fn away<T: Send + 'static>(f: impl FnOnce() -> Res<T> + Send + 'static) -> Res<T> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(err)?
+}
+
+#[tauri::command]
+async fn update_check(app: AppHandle) -> Res<Option<Update>> {
+    away(move || app.state::<Updates>().check(&app.package_info().version.to_string())).await
+}
+
+#[tauri::command]
+async fn update_download(app: AppHandle, progress: Channel<f64>) -> Res<()> {
+    away(move || {
+        let folder = app.path().app_cache_dir().map_err(err)?.join("updates");
+        app.state::<Updates>().download(&folder, |p| {
+            let _ = progress.send(p);
+        })
+    })
+    .await
+}
+
+/// Starts the installer and closes the app. The page saves everything first.
+#[tauri::command]
+async fn update_install(app: AppHandle) -> Res<()> {
+    away(move || {
+        app.state::<Updates>().install()?;
+        app.exit(0);
+        Ok(())
+    })
+    .await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(KeyLights::default())
+        .manage(Updates::default())
         .setup(|app| {
             // On a small or strongly scaled screen the usual size would hang over the edge.
             if let Some(window) = app.get_webview_window("main") {
@@ -201,7 +242,11 @@ pub fn run() {
             keylights_start,
             keylights_stop,
             keylights_frame,
-            keylights_status
+            keylights_status,
+            update_about,
+            update_check,
+            update_download,
+            update_install
         ])
         .build(tauri::generate_context!())
         .expect("Tapdeck could not start")

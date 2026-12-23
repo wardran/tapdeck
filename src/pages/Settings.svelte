@@ -5,6 +5,7 @@
   import { KEYSETS } from '../lib/palette';
   import { keylights } from '../lib/keylights.svelte';
   import { app } from '../lib/state.svelte';
+  import { updater } from '../lib/updater.svelte';
   import { desktop, store } from '../lib/storage';
 
   const s = $derived(app.settings);
@@ -20,6 +21,13 @@
     app.settings[key] = value;
     app.saveSettings();
   };
+  const news = $derived.by(() => {
+    if (updater.problem) return ` ${updater.problem}`;
+    if (updater.phase === 'latest') return " That's the newest.";
+    if (updater.phase === 'checking') return ' Looking for a newer one.';
+    if (updater.phase === 'loading') return ` Downloading ${updater.version}, ${Math.round(updater.done * 100)}%.`;
+    return '';
+  });
   const routes: { id: KeyRoute; name: string; help: string }[] = [
     { id: 'auto', name: 'Find it for me', help: 'Tries each way below in turn.' },
     { id: 'redragon', name: 'Redragon K617, K631 Pro or KS82-B', help: 'Straight over USB. Close the Redragon software first.' },
@@ -123,6 +131,25 @@
           <dd>{what}</dd>
         {/each}
       </dl>
+
+      {#if updater.current}
+        <h2>Updates</h2>
+        <p aria-live="polite">You have Tapdeck {updater.current}.{news}</p>
+        {#if updater.can}
+          <div class="row">
+            {#if updater.phase === 'found' || updater.phase === 'ready'}
+              <button class="btn main" onclick={() => { updater.later = false; void updater.install(); }}>{updater.phase === 'ready' ? 'Restart now' : `Update to ${updater.version}`}</button>
+            {:else}
+              <button class="btn" disabled={updater.phase !== 'idle' && updater.phase !== 'latest'} onclick={() => updater.check()}>Look for updates</button>
+            {/if}
+          </div>
+          <label class="check"><input type="checkbox" checked={s.updates} onchange={(e) => set('updates', e.currentTarget.checked)} />
+            <span>Look by itself<br /><span class="quiet">Asks GitHub when Tapdeck opens and every few hours. Nothing about you or your projects is sent.</span></span>
+          </label>
+        {:else}
+          <p class="quiet">Only the Windows app can update itself.</p>
+        {/if}
+      {/if}
 
       <h2>Projects</h2>
       <p class="quiet path">Saved automatically in {where}</p>

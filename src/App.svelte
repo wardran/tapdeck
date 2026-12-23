@@ -1,6 +1,7 @@
 <script lang="ts">
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { onMount } from 'svelte';
+  import UpdateCard from './components/UpdateCard.svelte';
   import WindowButtons from './components/WindowButtons.svelte';
   import { engine } from './lib/audio';
   import { drag } from './lib/drag.svelte';
@@ -11,6 +12,7 @@
   import { app } from './lib/state.svelte';
   import { desktop } from './lib/storage';
   import type { PageId } from './lib/types';
+  import { updater } from './lib/updater.svelte';
   import Chop from './pages/Chop.svelte';
   import Library from './pages/Library.svelte';
   import Lights from './pages/Lights.svelte';
@@ -112,6 +114,7 @@
   onMount(() => {
     engine.volume = app.settings.volume;
     void app.start();
+    void updater.start();
     if (app.settings.keylights) void keylights.apply();
     const wake = () => engine.wake();
     addEventListener('pointerdown', wake);
@@ -181,6 +184,8 @@
 <div class="toasts" aria-live="polite">
   {#each app.toasts as t (t.id)}<div class="toast" class:bad={t.bad}>{t.text}</div>{/each}
 </div>
+
+<UpdateCard />
 
 {#if app.busy}
   <div class="busy" role="status"><div><span class="pulse"><i></i><i></i><i></i></span>{app.busy}</div></div>
