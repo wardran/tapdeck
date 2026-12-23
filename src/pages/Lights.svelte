@@ -16,7 +16,8 @@
   const pads = $derived(p?.chains[app.chain] ?? {});
   let picked = $state<string[]>([]);
   const targets = $derived(picked.filter((c) => pads[c]));
-  const first = $derived(targets.length ? pads[targets[targets.length - 1]] : undefined);
+  /** The key picked first. The panel shows its light, whatever else is picked along with it. */
+  const first = $derived(targets.length ? pads[targets[0]] : undefined);
   const look = $derived<Light>(first?.light ?? { effect: 'ripple', color: 7, color2: 10, speed: 1 });
   const legend = (code: string) => app.legends[code] ?? KEYS.find((k) => k.code === code)?.label ?? '';
 
@@ -29,10 +30,24 @@
 
   /** Shows the look on the board without playing the sound. */
   function demo() {
-    const code = targets[targets.length - 1];
+    const code = targets[0];
     const drawn = p!.effects.find((e) => e.id === pads[code].light.effect);
     player.board.strike(code, $state.snapshot(pads[code].light), drawn);
     player.board.release(code);
+  }
+
+  function copy() {
+    if (!first) return;
+    app.copiedLight = $state.snapshot(first.light);
+    app.toast('Copied. Now choose keys, on any chain, and paste.');
+  }
+
+  function paste() {
+    const light = app.copiedLight;
+    if (!light || !targets.length) return;
+    // The light show it used may be gone by now.
+    const known = [...EFFECTS, ...p!.effects].some((e) => e.id === light.effect);
+    change({ ...light, effect: known ? light.effect : 'glow' });
   }
 
   function shuffle() {
@@ -51,6 +66,39 @@
     picked = shift ? (picked.includes(code) ? picked.filter((c) => c !== code) : [...picked, code]) : [code];
     app.selectedKey = code;
     return false;
+  }
+
+  /** Counted from the left. The rows lean, but Q, A and Z still make a column. */
+  const column = (k: (typeof KEYS)[number]) => KEYS.filter((o) => o.row === k.row && o.x < k.x).length;
+
+  // Dragging picks every key between the first one and the one under the mouse.
+  let from: string | undefined;
+  let before: string[] = [];
+
+  function press(code: string, e: PointerEvent) {
+    from = player.isChainKey(code) ? undefined : code;
+    before = e.shiftKey ? picked : [];
+    tap(code, e.shiftKey);
+    if (!e.shiftKey) player.press(code);
+  }
+
+  function drag(code: string, e: PointerEvent) {
+    if (!from || !(e.buttons & 1)) return;
+    const [a, b] = [from, code].map((c) => KEYS.find((k) => k.code === c)!);
+    const within = (v: number, x: number, y: number) => v >= Math.min(x, y) && v <= Math.max(x, y);
+    const between = KEYS.filter((k) =>
+      pads[k.code] && !player.isChainKey(k.code) && within(k.row, a.row, b.row) && within(column(k), column(a), column(b))).map((k) => k.code);
+    picked = [...new Set([...before, ...(pads[from] ? [from] : []), ...between])];
+  }
+
+  function keydown(e: KeyboardEvent) {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || editing || app.busy || app.confirm) return;
+    if (e.target instanceof HTMLInputElement && e.target.type !== 'range') return;
+    if (e.code === 'KeyC') copy();
+    else if (e.code === 'KeyV') paste();
+    else if (e.code === 'KeyA') picked = Object.keys(pads);
+    else return;
+    e.preventDefault();
   }
 
   // Drawing a light show
@@ -102,7 +150,10 @@
       if (editing) return true;
       return tap(code, shift);
     };
-    const up = () => { if (painting) { painting = false; app.commit(); } };
+    const up = () => {
+      from = undefined;
+      if (painting) { painting = false; app.commit(); }
+    };
     addEventListener('pointerup', up);
     return () => {
       app.keyTap = undefined;
@@ -111,6 +162,8 @@
   });
   let painting = false;
 </script>
+
+<svelte:window onkeydown={keydown} />
 
 {#if !p}
   <NoProject what="Lights is where you choose what each key does to the board." />
@@ -161,16 +214,21 @@
         </div>
       </div>
       <Keyboard board={player.board} {pads} dimEmpty down={player.down} selected={picked}
-        ondown={(code, e) => { tap(code, e.shiftKey); if (!e.shiftKey) player.press(code); }}
+        ondown={press} onenter={drag}
         onup={(code) => player.release(code)}
       />
+      <p class="quiet tip">Drag across keys to choose several. Hold Shift to add keys or take them away.</p>
     </div>
     <aside class="panel scroll">
       {#if targets.length}
-        <h2>{targets.length === 1 ? `Light for ${legend(targets[0])}` : `Light for ${plural(targets.length, 'key')}`}</h2>
+        <div class="row">
+          <h2 class="grow">{targets.length === 1 ? `Light for ${legend(targets[0])}` : `Light for ${plural(targets.length, 'key')}`}</h2>
+          <button class="btn small" title="Copy the light of {legend(targets[0])}. Ctrl C" onclick={copy}>Copy</button>
+          <button class="btn small" title="Give {targets.length === 1 ? 'this key' : 'these keys'} the copied light. Ctrl V" disabled={!app.copiedLight} onclick={paste}>Paste</button>
+        </div>
       {:else}
         <h2>{picked.length ? `${legend(picked[picked.length - 1])} has no clip yet` : 'Press a key to light it'}</h2>
-        <p class="quiet">{picked.length ? 'Put a clip on it in Map, then choose its light here.' : 'Hold Shift to choose more than one.'}</p>
+        <p class="quiet">{picked.length ? 'Put a clip on it in Map, then choose its light here.' : 'Or drag across several, and give them all the same light.'}</p>
       {/if}
       <fieldset disabled={!targets.length}>
         <div class="tiles">
@@ -203,6 +261,7 @@
   .centre { display: flex; flex-direction: column; justify-content: center; gap: 22px; min-width: 0; }
   .top { gap: 10px 8px; flex-wrap: wrap; }
   .acts { gap: 8px; margin-left: auto; }
+  .tip { text-align: center; }
   .mid { justify-content: center; flex-wrap: wrap; }
   fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 14px; }
   fieldset:disabled { opacity: 0.45; }

@@ -6,7 +6,7 @@ import { CHAINS, fillOrder, MAX_CHAINS } from './keys';
 import { aboutUnread, blankProject, newPad, readProject } from './project';
 import { splitQuick, splitWithModel, type Progress, type Stems } from './stems';
 import { store } from './storage';
-import type { Clip, Pad, PageId, Project, Settings, Source } from './types';
+import type { Clip, Light, Pad, PageId, Project, Settings, Source } from './types';
 import { baseName, breathe, plural, uid } from './util';
 
 const SETTINGS_KEY = 'tapdeck.settings';
@@ -258,6 +258,8 @@ class App {
     this.chain = 0;
     this.selectedKey = undefined;
     this.selectedClips = [];
+    // It may use a light show that only the last project has.
+    this.copiedLight = undefined;
     engine.live.reset();
   }
 
@@ -706,6 +708,8 @@ class App {
 
   /** New pads borrow the effect used last, so a look carries across the board. */
   lastLight: { effect: string; speed: number } | undefined;
+  /** Copied on the Lights page, to paste onto other keys and chains. */
+  copiedLight = $state<Light>();
 
   /** Makes a key lead to another chain, with or without a sound of its own. */
   setGo(code: string, go: number | 'new' | undefined) {

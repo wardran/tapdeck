@@ -52,6 +52,7 @@
     [['Ctrl', 'A'], 'Select every clip, in Chop. J joins them, Delete removes them'],
     [['Alt'], 'Hold to ignore the grid'],
     [['Shift'], 'Hold to pick several clips or keys'],
+    [['Ctrl', 'C'], 'Copy a light, in Lights. Ctrl V pastes it, Ctrl A selects every key'],
     [['Delete'], 'Remove the selected clip, or clear the key'],
     [['Ctrl', 'Z'], 'Undo. Add Shift to redo'],
   ];
