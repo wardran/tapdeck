@@ -1,6 +1,9 @@
 //! Talking to keyboards over USB: which reports a device has, and sending them.
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Duration,
+};
 
 use hidapi::{DeviceInfo, HidApi, HidDevice};
 
@@ -11,7 +14,34 @@ pub trait Port: Send {
     fn read(&mut self, report: u8, len: usize) -> Result<Vec<u8>, String>;
 }
 
-/// One value inside a feature report.
+/// Sending and hearing plain messages. Tests swap in a pretend keyboard.
+pub trait Wire: Send {
+    /// The first byte is the report's number, or 0 if it has none.
+    fn send(&mut self, bytes: &[u8]) -> Result<(), String>;
+    /// The same, for feature reports.
+    fn set(&mut self, bytes: &[u8]) -> Result<(), String>;
+    /// The next message from the keyboard. Empty if none comes in time.
+    fn hear(&mut self, wait: Duration) -> Result<Vec<u8>, String>;
+}
+
+impl Wire for HidDevice {
+    fn send(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.write(bytes).map(|_| ()).map_err(|e| e.to_string())
+    }
+
+    fn set(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.send_feature_report(bytes).map_err(|e| e.to_string())
+    }
+
+    fn hear(&mut self, wait: Duration) -> Result<Vec<u8>, String> {
+        let mut buf = vec![0; 2048];
+        let n = self.read_timeout(&mut buf, wait.as_millis() as i32).map_err(|e| e.to_string())?;
+        buf.truncate(n);
+        Ok(buf)
+    }
+}
+
+/// One value inside a report.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Field {
     /// The low half of its HID usage.
@@ -56,6 +86,15 @@ pub fn put(bytes: &mut [u8], f: &Field, value: u32) {
 
 /// The feature reports a device says it has, from its HID descriptor.
 pub fn feature_reports(descriptor: &[u8]) -> HashMap<u8, Report> {
+    reports(descriptor, 0xb0)
+}
+
+/// The messages a device says it takes.
+pub fn output_reports(descriptor: &[u8]) -> HashMap<u8, Report> {
+    reports(descriptor, 0x90)
+}
+
+fn reports(descriptor: &[u8], kind: u8) -> HashMap<u8, Report> {
     let mut out: HashMap<u8, Report> = HashMap::new();
     let mut ends: HashMap<u8, usize> = HashMap::new();
     let (mut id, mut size, mut count) = (0u8, 0usize, 0usize);
@@ -83,7 +122,7 @@ pub fn feature_reports(descriptor: &[u8]) -> HashMap<u8, Report> {
             // From this usage up to that one.
             0x18 => first = value as u16,
             0x28 => usages.extend((first..=value as u16).take(1024)),
-            0xb0 => {
+            k if k == kind => {
                 let end = ends.entry(id).or_insert(8);
                 let report = out.entry(id).or_default();
                 // Real reports are far below this. The cap keeps junk from eating memory.

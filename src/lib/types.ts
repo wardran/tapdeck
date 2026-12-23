@@ -111,7 +111,7 @@ export interface Project {
 }
 
 /** How to reach the real keyboard. */
-export type KeyRoute = 'auto' | 'redragon' | 'standard' | 'razer' | 'steelseries' | 'openrgb';
+export type KeyRoute = 'auto' | 'redragon' | 'wooting' | 'keychron' | 'vial' | 'standard' | 'razer' | 'steelseries' | 'openrgb';
 
 export interface Settings {
   keyset: string;

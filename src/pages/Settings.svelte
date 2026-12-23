@@ -33,10 +33,13 @@
   const routes: { id: KeyRoute; name: string; help: string }[] = [
     { id: 'auto', name: 'Find it for me', help: 'Tries each way below in turn.' },
     { id: 'redragon', name: 'Redragon K617, K631 Pro or KS82-B', help: 'Straight over USB. Close the Redragon software first.' },
+    { id: 'wooting', name: 'Wooting', help: 'Straight over USB. Nothing else needs to be open.' },
+    { id: 'keychron', name: 'Keychron or Lemokey with QMK', help: "Straight over USB, so use the cable. These can't dim single keys, so resting keys are white." },
+    { id: 'vial', name: 'Any keyboard with Vial', help: 'Straight over USB, so use the cable. It needs a light under each key.' },
     { id: 'standard', name: 'Windows Dynamic Lighting keyboards', help: 'Straight over USB, for any brand that follows the open standard. If the lights fight, turn off Dynamic Lighting in Windows.' },
     { id: 'razer', name: 'Razer', help: 'Needs Razer Synapse open, with Chroma Connect on.' },
     { id: 'steelseries', name: 'SteelSeries', help: 'Needs SteelSeries GG open.' },
-    { id: 'openrgb', name: 'OpenRGB', help: 'Needs OpenRGB open, with its server started on the SDK Server tab.' },
+    { id: 'openrgb', name: 'OpenRGB', help: 'For Logitech, Corsair, HyperX, ASUS and many more. Needs OpenRGB open, with its server started on the SDK Server tab.' },
   ];
   const light = $derived.by(() => {
     const l = keylights.status;

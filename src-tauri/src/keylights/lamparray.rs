@@ -182,12 +182,16 @@ pub fn find(api: &HidApi) -> Result<Option<LampArray<hid::Usb>>, String> {
     for info in api.device_list().filter(|i| i.usage_page() == PAGE && i.usage() == LAMP_ARRAY) {
         let name = info.product_string().filter(|n| !n.trim().is_empty()).unwrap_or("RGB keyboard").trim().to_string();
         let found = hid::open(api, |i| i.path() == info.path() && i.usage_page() == PAGE);
+        let busy = format!("{name} is plugged in, but Tapdeck can't reach its lights. Close other lighting apps and try again.");
         if found.refused {
-            problem = Some(format!("{name} is plugged in, but Tapdeck can't reach its lights. Close other lighting apps and try again."));
+            problem = Some(busy);
             continue;
         }
-        if let Some(k) = LampArray::new(found.usb, &found.reports, name)? {
-            return Ok(Some(k));
+        match LampArray::new(found.usb, &found.reports, name) {
+            Ok(Some(k)) => return Ok(Some(k)),
+            Ok(None) => {}
+            // It may be a mouse. The keyboard can come after it.
+            Err(_) => problem = Some(busy),
         }
     }
     problem.map_or(Ok(None), Err)

@@ -44,12 +44,15 @@ Pick your keyboard in the list, or leave it on Find it for me.
 | Keyboard | What it needs |
 | --- | --- |
 | Redragon K617 Fizz, K631 Pro, KS82-B | Nothing extra. Close the Redragon software first. Some editions don't offer live lighting over USB; Settings tells you if yours is one |
+| Wooting One, Two, 60HE, 80HE | Nothing extra. A One or Two from the first years may need newer firmware, from Wootility |
+| Keychron or Lemokey with QMK and coloured lights | Its cable, and firmware that has per-key lighting. Keychron Launcher updates it. These can't dim single keys, so resting keys are white |
+| Any keyboard with [Vial](https://get.vial.today) and a light under each key | Its cable |
 | Any keyboard that works with Windows Dynamic Lighting | Nothing extra. Uses the open USB lighting standard, so it works on Mac and Linux too |
 | Razer | Razer Synapse open, with Chroma Connect on |
 | SteelSeries | SteelSeries GG open |
-| Anything else [OpenRGB](https://openrgb.org) can light | OpenRGB open, with its server started on the SDK Server tab |
+| Logitech, Corsair, HyperX, ASUS and anything else [OpenRGB](https://openrgb.org) can light | OpenRGB open, with its server started on the SDK Server tab |
 
-When you turn the switch off or close Tapdeck, the keyboard gets its own lighting back. With OpenRGB it is left on an even light. If Tapdeck is ever cut off and a Redragon's lights stay frozen, open and close Tapdeck once, or unplug the keyboard for a moment.
+When you turn the switch off or close Tapdeck, the keyboard gets its own lighting back. With OpenRGB it is left on an even light. If Tapdeck is ever cut off and the lights stay frozen, unplug the keyboard for a moment. With a Redragon, you can also open and close Tapdeck once.
 
 The Redragon protocol was worked out by owners, not published by Redragon, so this comes without any promise from them. One owner reports that live lighting can make some of these keyboards restart. If yours drops out three times in a minute, Tapdeck switches the lights off by itself, and they stay off until you turn them on again.
 
@@ -58,6 +61,8 @@ On Linux, your user needs permission to reach the keyboard. Save this line as `/
 ```
 KERNEL=="hidraw*", ATTRS{idVendor}=="258a", ATTRS{idProduct}=="0049", TAG+="uaccess"
 ```
+
+For another keyboard that is lit straight over USB, put in its own two numbers, which `lsusb` shows.
 
 ## How the code is laid out
 
@@ -86,6 +91,8 @@ A `.tapdeck` file is a zip with `project.json` and the audio. It includes the so
 ## Thanks
 
 The Redragon lighting follows protocol notes from four MIT-licensed projects: [redragon-ks82b-rgb](https://github.com/Saka-CS/redragon-ks82b-rgb), [fizz-rgb-windows](https://github.com/armup31/fizz-rgb-windows), [fizz-lighting](https://github.com/irm-synth/fizz-lighting) and [redragon-k617](https://github.com/yourpwnguy/redragon-k617).
+
+The Wooting lighting follows [Wooting's own SDK](https://github.com/WootingKb/wooting-rgb-sdk). The lighting for Vial and Keychron follows their open firmware, [vial-qmk](https://github.com/vial-kb/vial-qmk) and [Keychron's QMK](https://github.com/Keychron/qmk_firmware). None of their code is in Tapdeck.
 
 Stems are separated by [SCNet](https://github.com/starrytong/SCNet) (MIT, code and weights), from the weights published in [Music-Source-Separation-Training](https://github.com/ZFTurbo/Music-Source-Separation-Training) (MIT) and converted with a script from [@audio/neural-separate](https://github.com/audiojs/neural) (MIT). It runs on [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT).
 

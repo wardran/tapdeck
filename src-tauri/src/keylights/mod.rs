@@ -3,17 +3,19 @@
 //! The webview hands over one colour per key. A thread passes the newest one on
 //! about 30 times a second, so a slow keyboard can never hold up the music.
 //!
-//! Two ways out are straight over USB: some Redragon boards, and any keyboard
-//! that follows the open lighting standard. The others go through an app that
-//! knows its keyboards: OpenRGB, Razer Synapse or SteelSeries GG.
+//! Some keyboards are lit straight over USB: a few from Redragon, Wooting's, Keychron's,
+//! those with Vial, and any that follows the open lighting standard. The others go
+//! through an app that knows its keyboards: OpenRGB, Razer Synapse or SteelSeries GG.
 
 mod hid;
 mod http;
 mod lamparray;
 mod openrgb;
+mod qmk;
 mod razer;
 mod redragon;
 mod steelseries;
+mod wooting;
 
 use std::{
     path::PathBuf,
@@ -291,6 +293,9 @@ fn stream(link: &Link, board: &mut dyn Board) -> Option<String> {
 pub enum Route {
     Auto,
     Redragon,
+    Wooting,
+    Keychron,
+    Vial,
     Standard,
     Razer,
     SteelSeries,
@@ -308,12 +313,18 @@ pub fn finder(route: Route, saved: PathBuf) -> impl FnMut() -> Found + Send {
         let api = HidApi::new().map_err(|e| format!("USB devices can't be read ({e})."))?;
         let maker = |id: u16| api.device_list().any(|d| d.vendor_id() == id);
         let redragon = || -> Option<Found> { redragon::find(&api, &saved).map(|k| k.map(|k| Box::new(k) as _)).transpose() };
+        let wooting = || -> Option<Found> { wooting::find(&api).map(|k| k.map(|k| Box::new(k) as _)).transpose() };
+        let keychron = || -> Option<Found> { qmk::keychron(&api).map(|k| k.map(|k| Box::new(k) as _)).transpose() };
+        let vial = || -> Option<Found> { qmk::vial(&api).map(|k| k.map(|k| Box::new(k) as _)).transpose() };
         let standard = || -> Option<Found> { lamparray::find(&api).map(|k| k.map(|k| Box::new(k) as _)).transpose() };
         let razer = || -> Found { Ok(Box::new(razer::Razer::connect()?)) };
         let steelseries = || -> Found { Ok(Box::new(steelseries::SteelSeries::connect()?)) };
         let openrgb = || -> Found { Ok(Box::new(openrgb::OpenRgb::connect(openrgb::ADDRESS)?)) };
         match route {
             Route::Redragon => redragon().unwrap_or_else(|| Err("No supported Redragon keyboard is plugged in.".into())),
+            Route::Wooting => wooting().unwrap_or_else(|| Err("No Wooting keyboard is plugged in.".into())),
+            Route::Keychron => keychron().unwrap_or_else(|| Err("No Keychron or Lemokey with QMK is plugged in with its cable.".into())),
+            Route::Vial => vial().unwrap_or_else(|| Err("No keyboard with Vial is plugged in with its cable.".into())),
             Route::Standard => standard().unwrap_or_else(|| {
                 Err("No plugged-in keyboard offers the open lighting standard. On Windows, the ones that do are listed in Settings, under Personalisation, then Dynamic Lighting.".into())
             }),
@@ -323,7 +334,7 @@ pub fn finder(route: Route, saved: PathBuf) -> impl FnMut() -> Found + Send {
             Route::Auto => {
                 // OpenRGB only answers when someone started its server, so that comes before guessing.
                 let mut problem = None;
-                for look in [&redragon as &dyn Fn() -> Option<Found>, &|| openrgb().ok().map(Ok), &standard] {
+                for look in [&redragon as &dyn Fn() -> Option<Found>, &wooting, &keychron, &vial, &|| openrgb().ok().map(Ok), &standard] {
                     match look() {
                         Some(Ok(k)) => return Ok(k),
                         Some(Err(e)) => problem = problem.or(Some(e)),
