@@ -44,12 +44,13 @@ Pick your keyboard in the list, or leave it on Find it for me.
 | Keyboard | What it needs |
 | --- | --- |
 | Redragon K617 Fizz, K631 Pro, KS82-B | Nothing extra. Close the Redragon software first. Some editions don't offer live lighting over USB; Settings tells you if yours is one |
+| Mchose Ace 68 Air-II | Its cable. Close M HUB first |
 | Any keyboard that works with Windows Dynamic Lighting | Nothing extra. Uses the open USB lighting standard, so it works on Mac and Linux too |
 | Razer | Razer Synapse open, with Chroma Connect on |
 | SteelSeries | SteelSeries GG open |
 | Anything else [OpenRGB](https://openrgb.org) can light | OpenRGB open, with its server started on the SDK Server tab |
 
-When you turn the switch off or close Tapdeck, the keyboard gets its own lighting back. With OpenRGB it is left on an even light. If Tapdeck is ever cut off and a Redragon's lights stay frozen, open and close Tapdeck once, or unplug the keyboard for a moment.
+When you turn the switch off or close Tapdeck, the keyboard gets its own lighting back. With OpenRGB it is left on an even light. The Mchose may stay dark. Unplug it for a moment to get its own lights back. If Tapdeck is ever cut off and a Redragon's lights stay frozen, open and close Tapdeck once, or unplug the keyboard for a moment.
 
 The Redragon protocol was worked out by owners, not published by Redragon, so this comes without any promise from them. One owner reports that live lighting can make some of these keyboards restart. If yours drops out three times in a minute, Tapdeck switches the lights off by itself, and they stay off until you turn them on again.
 
@@ -86,6 +87,8 @@ A `.tapdeck` file is a zip with `project.json` and the audio. It includes the so
 ## Thanks
 
 The Redragon lighting follows protocol notes from four MIT-licensed projects: [redragon-ks82b-rgb](https://github.com/Saka-CS/redragon-ks82b-rgb), [fizz-rgb-windows](https://github.com/armup31/fizz-rgb-windows), [fizz-lighting](https://github.com/irm-synth/fizz-lighting) and [redragon-k617](https://github.com/yourpwnguy/redragon-k617).
+
+The Mchose lighting was written from what owners found out in [mchose_ace68](https://github.com/Luk-Krn/mchose_ace68), [mchose-ace68air2-signalrgb](https://github.com/Fontaine-superstar/mchose-ace68air2-signalrgb) and [OpenMouse](https://github.com/OpenMouse-Project/keyboard-protocol). None of their code is in Tapdeck.
 
 Stems are separated by [SCNet](https://github.com/starrytong/SCNet) (MIT, code and weights), from the weights published in [Music-Source-Separation-Training](https://github.com/ZFTurbo/Music-Source-Separation-Training) (MIT) and converted with a script from [@audio/neural-separate](https://github.com/audiojs/neural) (MIT). It runs on [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT).
 
