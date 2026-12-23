@@ -2,6 +2,10 @@
 
 The newest version's list is shown in the app when it offers the update. Keep it short and plain.
 
+## 0.11.1
+
+- The space bar on screen presses down and lights up when you press the real one.
+
 ## 0.11.0
 
 - Give many keys the same light at once: drag across them in Lights, then choose.
