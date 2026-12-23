@@ -2,6 +2,11 @@
 
 The newest version's list is shown in the app when it offers the update. Keep it short and plain.
 
+## 0.12.0
+
+- Lights for more real keyboards: Wooting, Keychron and Lemokey with QMK, and any keyboard with Vial and a light under each key. Turn them on in Settings.
+- Windows Dynamic Lighting keyboards are found even when another device doesn't answer.
+
 ## 0.11.1
 
 - The space bar on screen presses down and lights up when you press the real one.
