@@ -1,0 +1,111 @@
+/* Colours come in keysets, like keycaps. Each has a bright room and a dark one. */
+:root {
+  --desk: #c6d4ea; --panel: #d9e3f3; --raised: #f5f8fd; --ink: #1c2148; --ink-2: #485180;
+  --accent: #ffb31f; --on-accent: #1c2148; --danger: #b8173f;
+  --case: #1c2148; --case-edge: #0f1230;
+  --cap: #ffffff; --cap-low: #e4eaf5; --cap-side: #a7b5d3; --cap-ink: #1c2148;
+  --glow-mix: 0.55;
+}
+[data-keyset='sorbet'] {
+  --desk: #f5cbd3; --panel: #fadde1; --raised: #fff6f6; --ink: #43163a; --ink-2: #7d4569;
+  --accent: #e2336f; --on-accent: #ffffff; --danger: #a5123a;
+  --case: #43163a; --case-edge: #290a23;
+  --cap: #fffdfb; --cap-low: #fbe6e4; --cap-side: #dba6b0; --cap-ink: #43163a;
+}
+[data-keyset='matcha'] {
+  --desk: #c9dcb6; --panel: #dbe8cc; --raised: #f8fbf1; --ink: #1b3626; --ink-2: #46664c;
+  --accent: #f2714e; --on-accent: #2a0f06; --danger: #a82a1c;
+  --case: #1b3626; --case-edge: #0e2016;
+  --cap: #fffff8; --cap-low: #ebf1dc; --cap-side: #a9bf95; --cap-ink: #1b3626;
+}
+[data-keyset='slate'] {
+  --desk: #d3d6da; --panel: #e2e4e7; --raised: #fafbfb; --ink: #1f232b; --ink-2: #555c68;
+  --accent: #2f62ff; --on-accent: #ffffff; --danger: #b8173f;
+  --case: #1f232b; --case-edge: #101318;
+  --cap: #ffffff; --cap-low: #e8eaed; --cap-side: #b0b5bd; --cap-ink: #1f232b;
+}
+[data-room='dark'] {
+  --desk: #0f1233; --panel: #191d49; --raised: #272d64; --ink: #eceeff; --ink-2: #a9b0de;
+  --danger: #ff7d95; --case: #070920; --case-edge: #04051a;
+  --cap: #343b7a; --cap-low: #272d62; --cap-side: #131639; --cap-ink: #dfe3ff;
+  --glow-mix: 1;
+}
+[data-room='dark'][data-keyset='sorbet'] {
+  --desk: #260b22; --panel: #3a1634; --raised: #54254b; --ink: #ffeef3; --ink-2: #dba9c4;
+  --case: #14040f; --case-edge: #0b0209; --cap: #65335b; --cap-low: #4b2243; --cap-side: #260b20; --cap-ink: #ffe5ee;
+}
+[data-room='dark'][data-keyset='matcha'] {
+  --desk: #0d1f15; --panel: #183122; --raised: #274834; --ink: #f0f7e8; --ink-2: #a8c6a9;
+  --case: #05100a; --case-edge: #030a06; --cap: #37604a; --cap-low: #274938; --cap-side: #0f2419; --cap-ink: #ecf6e2;
+}
+[data-room='dark'][data-keyset='slate'] {
+  --desk: #15181d; --panel: #22262d; --raised: #343a44; --ink: #f1f3f6; --ink-2: #aeb5c1;
+  --accent: #5f87ff; --on-accent: #0a1130;
+  --case: #08090c; --case-edge: #040506; --cap: #474e5a; --cap-low: #363c46; --cap-side: #171a1f; --cap-ink: #eef0f4;
+}
+
+* { box-sizing: border-box; }
+html, body, #app { height: 100%; margin: 0; }
+body {
+  font: 500 15px/1.4 'National Park Variable', system-ui, sans-serif;
+  background: #c6d4ea; overflow: hidden; -webkit-user-select: none; user-select: none; cursor: default;
+}
+button, input, select { font: inherit; color: inherit; letter-spacing: inherit; }
+h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+h1 { font-size: 30px; font-weight: 700; line-height: 1.1; letter-spacing: -0.01em; }
+h2 { font-size: 19px; font-weight: 700; line-height: 1.2; }
+.quiet { color: var(--ink-2); }
+.num { font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+[data-room='day'] :focus-visible { outline-color: var(--ink); }
+
+/* Buttons press down like keys. */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; padding: 6px 14px;
+  border: 0; border-radius: 9px; background: var(--raised); color: var(--ink); font-weight: 600; white-space: nowrap;
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--ink) 26%, var(--desk)); transition: transform 60ms, box-shadow 60ms;
+}
+[data-room='dark'] .btn { box-shadow: 0 3px 0 rgb(0 0 0 / 0.45); }
+.btn:hover:not(:disabled, [aria-pressed='true'], .main) { background: color-mix(in srgb, var(--raised) 88%, var(--accent)); }
+.btn:active:not(:disabled), .btn[aria-pressed='true'] { transform: translateY(2px); box-shadow: 0 1px 0 color-mix(in srgb, var(--ink) 26%, var(--desk)); }
+.btn[aria-pressed='true'], .btn.main { background: var(--accent); color: var(--on-accent); }
+.btn.main { box-shadow: 0 3px 0 color-mix(in srgb, var(--accent) 62%, #000); }
+.btn.main:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 86%, #fff); }
+.btn.flat { background: transparent; box-shadow: none; padding-inline: 10px; }
+.btn.flat:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.btn.flat:active:not(:disabled) { transform: none; }
+.btn.small { min-height: 30px; padding: 3px 10px; font-size: 14px; }
+.btn.bad { color: var(--danger); }
+.btn:disabled { opacity: 0.45; }
+
+.field {
+  min-height: 34px; padding: 4px 10px; border: 1.5px solid color-mix(in srgb, var(--ink) 28%, transparent);
+  border-radius: 8px; background: var(--raised); color: var(--ink); min-width: 0; -webkit-user-select: text; user-select: text;
+}
+
+/* Pick-one groups */
+.seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px; background: color-mix(in srgb, var(--ink) 11%, transparent); }
+.seg button { border: 0; background: none; padding: 5px 12px; border-radius: 7px; font-weight: 600; white-space: nowrap; }
+.seg button:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.seg button[aria-pressed='true'] { background: var(--ink); color: var(--desk); }
+.seg.fill { display: flex; }
+.seg.fill button { flex: 1; padding-inline: 4px; }
+
+input[type='range'] { -webkit-appearance: none; appearance: none; width: 100%; height: 24px; background: none; margin: 0; }
+input[type='range']::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--ink) 24%, transparent); }
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 18px; height: 22px; margin-top: -8px; border-radius: 5px; background: var(--ink); border: 0;
+}
+input[type='range']::-moz-range-track { height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--ink) 24%, transparent); }
+input[type='range']::-moz-range-thumb { width: 18px; height: 22px; border-radius: 5px; background: var(--ink); border: 0; }
+
+.scroll { overflow: auto; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink) 35%, transparent) transparent; }
+.row { display: flex; align-items: center; gap: 10px; }
+.grow { flex: 1; min-width: 0; }
+.cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+kbd {
+  display: inline-block; min-width: 24px; padding: 1px 7px 2px; border-radius: 5px; text-align: center; font: inherit; font-size: 13px; font-weight: 600;
+  background: var(--raised); color: var(--ink); box-shadow: 0 2px 0 color-mix(in srgb, var(--ink) 30%, var(--desk));
+}
+@media (prefers-reduced-motion: reduce) { * { transition-duration: 0.01ms !important; } }

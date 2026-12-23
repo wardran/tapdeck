@@ -1,0 +1,35 @@
+[package]
+name = "tapdeck"
+version = "0.12.1"
+description = "Turn your keyboard into a launchpad"
+edition = "2021"
+license = "MIT"
+rust-version = "1.77"
+
+[lib]
+name = "tapdeck_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde_json = "1"
+percent-encoding = "2"
+serde = { version = "1", features = ["derive"] }
+# Talks to the keyboard over USB. The Mac option leaves typing alone while it does.
+hidapi = { version = "2.6", features = ["macos-shared-device"] }
+ureq = { version = "3", features = ["json"] }
+sha2 = "0.10.9"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+opt-level = "s"
+strip = true
+
+[features]
+# Lets the app be pointed at a pretend GitHub, to try an update end to end.
+test-updates = []
