@@ -1,6 +1,6 @@
 [package]
 name = "tapdeck"
-version = "0.12.2"
+version = "0.13.0"
 description = "Turn your keyboard into a launchpad"
 edition = "2021"
 license = "MIT"

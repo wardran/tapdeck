@@ -2,6 +2,11 @@
 
 The newest version's list is shown in the app when it offers the update. Keep it short and plain.
 
+## 0.13.0
+
+- See and hear all your audio at once: choose All tracks in Chop. Every audio gets its own lane under one timeline.
+- Mute or solo each track while it plays, and cut right in its lane.
+
 ## 0.12.2
 
 - Go through your clips with the arrow keys and hear each one, in Chop and Map. Enter plays it again.
