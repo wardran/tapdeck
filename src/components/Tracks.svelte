@@ -178,8 +178,8 @@
             <button class="name" title="{s.name}. Right-click for more, double-click to rename" onclick={() => onhold(s.id)} ondblclick={() => (naming = s.id)}><i></i><span class="cut">{s.name}</span></button>
           {/if}
           <div class="ways">
-            <button class="mute" aria-pressed={app.muted.includes(s.id)} title="Silence this one (M)" onclick={() => app.toggleMute(s.id)}>Mute</button>
-            <button class="solo" aria-pressed={app.solo.includes(s.id)} title="Hear only this one (S)" onclick={() => app.toggleSolo(s.id)}>Solo</button>
+            <button class="mute" aria-pressed={app.muted.includes(s.id)} title="Turn this one off or on (M)" onclick={() => app.toggleMute(s.id)}>Mute</button>
+            <button class="solo" aria-pressed={app.solo.includes(s.id)} title="Hear only this one (S). Ctrl-click to add it to another" onclick={(e) => app.toggleSolo(s.id, e.ctrlKey || e.metaKey)}>Solo</button>
           </div>
         </div>
         <div class="sound" onpointerdowncapture={() => onpick(s.id)}>

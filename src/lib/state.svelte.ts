@@ -84,14 +84,22 @@ class App {
 
   /** Whether a track can be heard in Chop. */
   hears(source: string) {
-    const solo = this.solo.filter((id) => this.project?.sources.some((s) => s.id === id));
+    const solo = this.soloed();
     return solo.length ? solo.includes(source) : !this.muted.includes(source);
+  }
+  /** Without those that were removed. */
+  private soloed() {
+    return this.solo.filter((id) => this.project?.sources.some((s) => s.id === id));
   }
   toggleMute(source: string) {
     this.muted = this.muted.includes(source) ? this.muted.filter((id) => id !== source) : [...this.muted, source];
   }
-  toggleSolo(source: string) {
-    this.solo = this.solo.includes(source) ? this.solo.filter((id) => id !== source) : [...this.solo, source];
+  /** Only this one plays, so it takes over from another. `add` keeps the others as well. */
+  toggleSolo(source: string, add = false) {
+    const solo = this.soloed();
+    const on = solo.includes(source);
+    if (add) this.solo = on ? solo.filter((id) => id !== source) : [...solo, source];
+    else this.solo = on && solo.length === 1 ? [] : [source];
   }
 
   /** Set by a page that wants first say on key presses. Returns true if it used the press. */
