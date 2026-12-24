@@ -2,6 +2,13 @@
 
 The newest version's list is shown in the app when it offers the update. Keep it short and plain.
 
+## 0.15.0
+
+- Chop has a metronome: the button next to the speeds, or T. It clicks on your grid while something plays, and follows when you change the tempo or the start of bar 1. With nothing playing, it clicks at the tempo by itself.
+- The metronome has a new sound, a classic wooden tick, the same in Chop and Perform.
+- Stems are as loud together as the song they came from. In loud songs they were too quiet.
+- Stems that were saved too quietly are put right when you open their project. The song and all its matching stems have to be in it.
+
 ## 0.14.1
 
 - Solo in Chop plays only that track, and pressing it on another track switches to that one. Hold Ctrl to solo several.
