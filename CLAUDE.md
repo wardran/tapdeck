@@ -45,7 +45,7 @@ The README has a table of the main files. In short:
 - A key with several clips keeps its place across chains. Space takes every key back to its first clip. Takes without `keepsTurn` were recorded under the old rule and must keep sounding the same.
 - A take names the clip of every press, so moving, swapping or clearing keys doesn't change it. How a key plays (volume, cut group, mode) still follows the key: `styleOf` in `audio.ts`. Events without `clip` are from older takes and play what the key holds now.
 - Perform is for playing: no Undo button there, and no moving a take's presses onto the beat. Both were removed on purpose. Ctrl Z still works.
-- In Chop the metronome clicks on the grid while something plays, and follows every change to the timing at once. With nothing playing it goes by itself, so a button that's on is always heard. It has one sound everywhere, a wooden tick made in `metronome.svelte.ts`.
+- In Chop the metronome clicks on the grid while something plays, and follows every change to the timing at once. It stops when that stops: the owner didn't want it going on by itself there. It has one sound everywhere, a wooden tick made in `metronome.svelte.ts`.
 - In Perform the metronome clicks along with the song and with takes, on the beats `takeBeats` in `project.ts` gives. A take recorded with it on remembers where its bars fell (`click`). Recordings and WAV files never have the clicks.
 - When a take ends, loops stop and the rest rings out, for 10 seconds at most (`Deck.ringOut`). Playback and WAV export both use it.
 - Everything must fit a 1040 x 680 window.
@@ -53,11 +53,11 @@ The README has a table of the main files. In short:
 
 ## Careful
 
-- Keyboard lights: never write a keyboard's stored lighting more than once to put it back. That storage wears out. Send nothing to a device that hasn't been identified.
+- Keyboard lights: never send a command that is known to save anything on a keyboard, not even to put its own lighting back. That storage wears out, and the owner wants none of it. Send nothing to a device that hasn't been identified.
 - None of the light routes has been tried on real hardware yet. The OpenRGB route was tested with the real OpenRGB program, 0.9 and 1.1, and its built-in pretend keyboards: `"DebugDevices": {"devices": [{"type": "keyboard", "keyboard": true}]}` in `OpenRGB.json`. The Wooting route sends the same bytes as Wooting's own SDK, and the Vial and Keychron ones ran against the lighting code of the real firmware, built as a program. The others were only checked against their documentation and stand-ins.
-- Many keyboards in OpenRGB have no live mode, and its "custom mode" request then picks one that saves every change. So only a keyboard with a `Direct` mode that has a colour per light and isn't marked as saving is used, and `check_mode` makes sure it stays in that mode. Up to 0.15.0 nothing checked this.
+- Many keyboards in OpenRGB have no live mode, and its "custom mode" request then picks one that saves every change. So only a keyboard with a `Direct` mode that has a colour per light and isn't marked as saving is used, and `check_mode` makes sure it stays in that mode. Up to 0.15.0 nothing checked this. A few save in `Direct` too, though nothing marks them: `SAVES_ANYWAY` lists them, from reading OpenRGB's code for every keyboard, 0.9 to December 2026. Look again when OpenRGB adds keyboards.
 - Vial and Keychron keep lighting in memory until told to save. Never send the save commands: 0x09, or 0xA8 0x02 on a Keychron. Their own lighting is read first and put back at the end, so a keyboard whose lights are off is left alone.
-- A light route is given up after three errors in a minute only if it's `fragile`, meaning straight over USB, where the lights may have made the keyboard restart. Lighting apps come and go, so those are always tried again.
+- A light route is given up after three errors in a minute only if it's `fragile`, meaning straight over USB, where the lights may have made the keyboard restart, or when someone picked another mode in OpenRGB. Lighting apps come and go, so those are always tried again.
 - The Attack Shark X68 HE was considered and dropped: it can't light single keys live.
 - The Mchose Ace 68 Air-II was tried and dropped before any release: the owner didn't want the risk. Its live lights worked, but the keyboard stayed dark after them.
 - The page runs under the content security policy in `tauri.conf.json`. The stem splitter needs `wasm-unsafe-eval` and blob workers.

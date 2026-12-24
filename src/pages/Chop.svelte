@@ -93,20 +93,18 @@
   /** Goes up each time something starts to play, also from another place or at another speed. */
   let starts = $state(0);
   // The metronome clicks on the grid, so a wrong tempo or start can be heard. It follows every change to them at once.
+  // It starts and stops with what plays.
   $effect(() => {
-    if (!metronome.on || !p) return;
+    void metronome.on;
+    if (!p) return;
     const t = { bpm: p.bpm, offset: p.offset, changes: p.changes.map((c) => ({ at: c.at, bpm: c.bpm })) };
     void starts;
     const on = playing;
     untrack(() => {
       const now = engine.previewing;
-      // A little past the end, so the pulse goes on when it stops.
-      if (on && now) metronome.follow(beats(t, now.from, now.to + 2).map((b) => ({ ...b, at: (b.at - now.from) / now.speed })), now.at);
+      if (on && now) metronome.follow(beats(t, now.from, now.to).map((b) => ({ ...b, at: (b.at - now.from) / now.speed })), now.at);
+      else metronome.follow([]);
     });
-  });
-  // With nothing playing, it goes on by itself at the tempo of the playhead.
-  $effect(() => {
-    if (metronome.on && !playing) untrack(() => metronome.alone(() => here?.bpm ?? 120, true));
   });
 
   function toggle() {
@@ -443,7 +441,7 @@
       <div class="seg speed" role="group" aria-label="Speed">
         {#each [0.25, 0.5, 0.75, 1] as v (v)}<button aria-pressed={speed === v} title="Play at {v * 100}% speed. The pitch stays the same" onclick={() => setSpeed(v)}>{v * 100}%</button>{/each}
       </div>
-      <button class="btn metro" aria-pressed={metronome.on} aria-label="Metronome" title="Metronome, on the beats of your grid (T)" onclick={() => metronome.toggle()}>
+      <button class="btn metro" aria-pressed={metronome.on} aria-label="Metronome" title="Clicks on your grid while something plays (T)" onclick={() => metronome.toggle()}>
         <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M7.2 2.5h5.6l3.2 15H4z" /><path d="M5.2 12.5h9.6" /><path class="hand" style:rotate="{metronome.beat < 0 ? 0 : metronome.beat % 2 ? 24 : -24}deg" d="M10 13V4.5" /></svg><span>Metronome</span>
       </button>
       {#if picked.length > 1}

@@ -13,10 +13,6 @@ class Metronome {
   first?: number;
   private run?: { out: GainNode; timer?: ReturnType<typeof setInterval> };
   private along?: { beats: Beat[]; from: number };
-  /** Beats a minute while it keeps its own time. It may change as it goes. */
-  private tempo?: () => number;
-  /** The last beat it got ready, on the audio clock. */
-  private last?: Beat;
 
   toggle() {
     this.on = !this.on;
@@ -28,21 +24,20 @@ class Metronome {
     this.rest();
   }
 
-  /** Clicks on these beats from now on, counted from a time on the audio clock. */
-  follow(beats: Beat[], from: number) {
+  /** Clicks on these beats from now on, counted from a time on the audio clock. With none, it's switched on but quiet. */
+  follow(beats: Beat[], from = 0) {
     this.along = { beats, from };
     this.start();
   }
 
-  /** Keeps its own time again, at the project's tempo unless told otherwise. It can go on in the pulse it had. */
-  alone(tempo?: () => number, goOn = false) {
+  /** Keeps its own time again, at the project's tempo. */
+  alone() {
     this.along = undefined;
-    this.tempo = tempo;
-    this.start(goOn);
+    this.start();
   }
 
   /** Counts from one again, if it's on. */
-  start(goOn = false) {
+  start() {
     this.rest();
     if (!this.on) return;
     engine.wake();
@@ -53,14 +48,8 @@ class Metronome {
     const run: NonNullable<Metronome['run']> = { out };
     this.run = run;
     const coming: Beat[] = [];
-    const length = () => 60 / (this.tempo?.() ?? app.project?.bpm ?? 120);
     let count = 0;
     let own = ctx.currentTime + 0.1;
-    const { last } = this;
-    if (goOn && last && last.at > ctx.currentTime - 2 * length()) {
-      [own, count] = [last.at, last.beat];
-      for (; own < ctx.currentTime; count++) own += length();
-    }
     if (!along) this.first = own;
     const next = (): Beat | undefined => {
       if (!along) return { at: own, beat: count % 4 };
@@ -72,9 +61,8 @@ class Metronome {
         // Late ones are left out: the window was hidden for a while, or it's already playing. A hair late still counts.
         if (b.at > ctx.currentTime - 0.02) click(out, Math.max(b.at, ctx.currentTime), b.beat === 0);
         coming.push(b);
-        this.last = b;
         count++;
-        own += length();
+        own += 60 / (app.project?.bpm ?? 120);
       }
     };
     run.timer = setInterval(tick, 25);

@@ -184,9 +184,8 @@ async fn projects_path(app: AppHandle) -> Res<String> {
 }
 
 #[tauri::command]
-async fn keylights_start(app: AppHandle, lights: State<'_, KeyLights>, route: Route) -> Res<()> {
-    let saved = app.path().app_data_dir().map_err(err)?.join("k617-lighting.bin");
-    lights.start(keylights::finder(route, saved));
+async fn keylights_start(lights: State<'_, KeyLights>, route: Route) -> Res<()> {
+    lights.start(keylights::finder(route));
     Ok(())
 }
 

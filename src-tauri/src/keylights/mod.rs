@@ -18,7 +18,6 @@ mod steelseries;
 mod wooting;
 
 use std::{
-    path::PathBuf,
     sync::{Arc, Condvar, Mutex},
     thread::JoinHandle,
     time::{Duration, Instant},
@@ -66,7 +65,8 @@ pub trait Board: Send {
         FRAME_TIME
     }
     fn show(&mut self, frame: &Frame) -> Result<(), String>;
-    /// Whether an error can mean that the lights made the keyboard itself restart.
+    /// Whether trying again and again could do harm: an error can mean that the lights made
+    /// the keyboard itself restart, or that something else wants them.
     fn fragile(&self) -> bool {
         false
     }
@@ -227,7 +227,7 @@ fn run<F: FnMut() -> Result<Box<dyn Board>, String>>(link: Link, mut find: F) {
                     set(&|s| {
                         *s = Status {
                             device: name.clone(),
-                            message: format!("The keyboard kept dropping out, so its lights were switched off. {problem}"),
+                            message: format!("The keyboard's lights kept stopping, so Tapdeck switched them off. {problem}"),
                             ..Status::new(Phase::Failed)
                         }
                     });
@@ -307,12 +307,12 @@ const STEELSERIES: u16 = 0x1038;
 
 type Found = Result<Box<dyn Board>, String>;
 
-/// Looks for a keyboard. `saved` is where a Redragon's own lighting is kept safe.
-pub fn finder(route: Route, saved: PathBuf) -> impl FnMut() -> Found + Send {
+/// Looks for a keyboard.
+pub fn finder(route: Route) -> impl FnMut() -> Found + Send {
     move || {
         let api = HidApi::new().map_err(|e| format!("USB devices can't be read ({e})."))?;
         let maker = |id: u16| api.device_list().any(|d| d.vendor_id() == id);
-        let redragon = || -> Option<Found> { redragon::find(&api, &saved).map(|k| k.map(|k| Box::new(k) as _)).transpose() };
+        let redragon = || -> Option<Found> { redragon::find(&api).map(|k| k.map(|k| Box::new(k) as _)).transpose() };
         let wooting = || -> Option<Found> { wooting::find(&api).map(|k| k.map(|k| Box::new(k) as _)).transpose() };
         let keychron = || -> Option<Found> { qmk::keychron(&api).map(|k| k.map(|k| Box::new(k) as _)).transpose() };
         let vial = || -> Option<Found> { qmk::vial(&api).map(|k| k.map(|k| Box::new(k) as _)).transpose() };
