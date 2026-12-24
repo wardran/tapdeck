@@ -37,7 +37,8 @@ The README has a table of the main files. In short:
 - Keys at rest all have one plain colour. Only playing keys light up.
 - Cutting is by hand on a beat grid. Automatic cutting was removed on purpose.
 - In Chop the playhead runs to the middle, and then the wave glides past it. It never jumps a page. The view holds still while the mouse button is down, and when all that is left to play is in view.
-- All tracks in Chop (`Tracks.svelte`) puts every audio in a lane of one fixed height, and the rest scrolls. The lanes are the same `Waveform` as the single view, sharing one `View`. All of them start at 0. Mute and Solo are only for listening there and aren't saved. A song with two or more of its stems starts muted.
+- Chop has one viewer, `Tracks.svelte`: every audio is a lane of one fixed height, also when there is only one, and the rest scrolls. There are no tabs for single audio; the owner didn't want them. The lanes (`Waveform`) share one `View`, and all of them start at 0. Mute and Solo are only for listening there and aren't saved. A song with two or more of its stems starts muted.
+- Delete removes a track only if the track itself was picked (`held`: by its name, the arrow keys or a right click), never after a click in its wave or on a clip. The last track can't be removed. Split into stems works on the chosen track.
 - The arrow keys belong to the selected clip, in the list of clips. Only with nothing selected do up and down go to another track.
 - The panels in Chop have no divider to resize them. The owner tried one and didn't want it.
 - Keys 1 to 8 reach the first eight chains. Up to 32 exist, and any key can lead to one (`pad.go`), but only on Perform, so keys stay editable on Map and Lights.

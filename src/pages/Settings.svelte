@@ -53,14 +53,15 @@
     [['Enter'], 'Start or stop recording, in Perform'],
     [['C'], 'Cut at the playhead, in Chop. Works while the song plays'],
     [['←', '→', '↑', '↓'], 'Go through a list of clips and hear each one, in Chop and Map. Enter plays it again'],
-    [['M'], 'Mute the chosen track, in All tracks in Chop. S plays only that one. With no clip selected, ↑ and ↓ go to another track'],
+    [['M'], 'Mute the chosen track, in Chop. S plays only that one. With no clip selected, ↑ and ↓ go to another track'],
+    [['A'], 'Add audio, in Chop. Right-click a track for everything you can do with it'],
     [['[', ']'], 'Fewer or more grid lines, in Chop'],
     [['1', '2'], 'Cut or select, in Chop'],
     [['Ctrl', 'A'], 'Select every clip, in Chop. J joins them, Delete removes them'],
     [['Alt'], 'Hold to ignore the grid'],
     [['Shift'], 'Hold to pick several clips or keys'],
     [['Ctrl', 'C'], 'Copy a light, in Lights. Ctrl V pastes it, Ctrl A selects every key'],
-    [['Delete'], 'Remove the selected clip, or clear the key'],
+    [['Delete'], 'Remove the selected clip or track, or clear the key'],
     [['Ctrl', 'Z'], 'Undo. Add Shift to redo'],
   ];
 </script>

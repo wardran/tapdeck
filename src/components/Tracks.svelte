@@ -16,6 +16,8 @@
     clips: Clip[];
     /** The lane that keys and buttons work on. */
     active?: string;
+    /** The track itself is picked, not something in it. */
+    held: boolean;
     timing: Timing;
     divisor: number;
     tool: 'cut' | 'select';
@@ -24,18 +26,28 @@
     cursor: number;
     range?: { start: number; end: number };
     snapTo: (t: number) => number;
+    /** Something in this lane was clicked. */
     onpick: (source: string) => void;
+    /** The track itself was, by its name. */
+    onhold: (source: string) => void;
+    onadd: () => void;
+    /** Right click, on a track or next to them. */
+    onmenu: (e: MouseEvent, source?: string, clip?: Clip) => void;
+    /** The track whose name is being typed. */
+    naming?: string;
     onseek: (t: number) => void;
     onhear: (clip: Clip) => void;
     oncut: (t: number) => void;
     onuncut: (t: number) => void;
   }
   let {
-    sources, clips, active, timing, divisor, tool, mark, playing,
-    cursor = $bindable(), range = $bindable(), snapTo, onpick, onseek, onhear, oncut, onuncut,
+    sources, clips, active, held, timing, divisor, tool, mark, playing,
+    cursor = $bindable(), range = $bindable(), naming = $bindable(), snapTo, onpick, onhold, onadd, onmenu, onseek, onhear, oncut, onuncut,
   }: Props = $props();
 
   const COLORS = [6, 11, 1, 7, 4, 9, 2, 10, 5, 0, 8, 3];
+  /** The ruler and the gap under it, which stay in place above the lanes. */
+  const RULER = 29;
   const colorOf = (i: number) => hex(COLORS[i % COLORS.length]);
 
   const length = $derived(Math.max(1, ...sources.map((s) => s.duration)));
@@ -63,9 +75,9 @@
   $effect(() => {
     const row = active && list.querySelector<HTMLElement>(`[data-lane="${active}"]`);
     if (!row) return;
-    const top = row.offsetTop - ruler.clientHeight;
+    const [top, tall] = [row.offsetTop, row.offsetHeight + RULER];
     if (top < list.scrollTop) list.scrollTop = top;
-    else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight;
+    else if (top + tall > list.scrollTop + list.clientHeight) list.scrollTop = top + tall - list.clientHeight;
   });
 
   function paint() {
@@ -146,15 +158,25 @@
 </script>
 
 <div class="tracks">
-  <div class="list scroll" bind:this={list}><div class="all">
+  <div class="list scroll" role="presentation" bind:this={list} oncontextmenu={(e) => { e.preventDefault(); onmenu(e); }}><div class="all">
     <div class="ruler">
       <canvas bind:this={ruler} aria-label="Bars. Click to move the playhead." onpointerdown={seek} onpointermove={seek} onlostpointercapture={release}></canvas>
     </div>
+    <div class="lanes">
     {#each sources as s, i (s.id)}
       {@const on = app.hears(s.id)}
-      <div class="lane" class:off={!on} class:active={s.id === active} data-lane={s.id} role="group" aria-label={s.name} style:--c={colorOf(i)}>
+      <div class="lane" class:off={!on} class:active={s.id === active} class:held={held && s.id === active} data-lane={s.id} role="group" aria-label={s.name} style:--c={colorOf(i)}
+        oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); onmenu(e, s.id); }}>
         <div class="head">
-          <button class="name" title={s.name} onclick={() => onpick(s.id)}><i></i><span class="cut">{s.name}</span></button>
+          {#if naming === s.id}
+            <input
+              class="field" type="text" maxlength="80" aria-label="Name of the track" value={s.name} {@attach (el) => el.select()}
+              onkeydown={(e) => { if (e.key === 'Escape') e.currentTarget.value = s.name; if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur(); }}
+              onblur={(e) => { app.renameSource(s.id, e.currentTarget.value); naming = undefined; }}
+            />
+          {:else}
+            <button class="name" title="{s.name}. Right-click for more, double-click to rename" onclick={() => onhold(s.id)} ondblclick={() => (naming = s.id)}><i></i><span class="cut">{s.name}</span></button>
+          {/if}
           <div class="ways">
             <button class="mute" aria-pressed={app.muted.includes(s.id)} title="Silence this one (M)" onclick={() => app.toggleMute(s.id)}>Mute</button>
             <button class="solo" aria-pressed={app.solo.includes(s.id)} title="Hear only this one (S)" onclick={() => app.toggleSolo(s.id)}>Solo</button>
@@ -163,14 +185,17 @@
         <div class="sound" onpointerdowncapture={() => onpick(s.id)}>
           <Waveform
             source={s.id} duration={s.duration} clips={clips.filter((c) => c.source === s.id)} {timing} {divisor} {tool}
-            mark={s.id === active ? mark : undefined} {playing} bind:cursor
+            mark={s.id === active ? mark : undefined}
             bind:range={() => (s.id === active ? range : undefined), (v) => { if (s.id === active) range = v; }}
-            {snapTo} {onseek} {onhear} {oncut} {onuncut} lane={{ view, color: colorOf(i), scrolls }}
+            {snapTo} {onseek} {onhear} {oncut} {onuncut} onmenu={(e, clip) => onmenu(e, s.id, clip)}
+            {view} color={colorOf(i)} tempos={i === 0} {scrolls}
           />
         </div>
       </div>
     {/each}
     <div class="over" aria-hidden="true">{#if at >= 0 && at <= 1}<i style:left="{at * 100}%"></i>{/if}</div>
+    </div>
+    <button class="more" onclick={onadd}>Add audio, or drop it here</button>
   </div></div>
   <div class="row under">
     <canvas bind:this={overview} onpointerdown={pan} onpointermove={pan} onlostpointercapture={release} aria-hidden="true"></canvas>
@@ -184,15 +209,18 @@
 <style>
   .tracks { --head: 200px; flex: 1.2; min-height: 170px; background: var(--raised); border-radius: 14px; padding: 6px 14px 12px; display: flex; flex-direction: column; gap: 10px; }
   .list { flex: 1; min-height: 0; scrollbar-width: auto; scrollbar-color: color-mix(in srgb, var(--ink) 48%, transparent) color-mix(in srgb, var(--ink) 9%, transparent); }
-  .all { position: relative; display: flex; flex-direction: column; gap: 5px; }
+  .all { min-height: 100%; display: flex; flex-direction: column; gap: 5px; }
   .ruler { position: sticky; top: 0; z-index: 2; flex: none; padding-left: var(--head); background: var(--raised); box-shadow: 0 5px 0 var(--raised); }
   .ruler canvas { height: 24px; }
   canvas { display: block; width: 100%; touch-action: none; }
+  .lanes { position: relative; display: flex; flex-direction: column; gap: 5px; }
   .lane { flex: none; height: 68px; display: grid; grid-template-columns: var(--head) minmax(0, 1fr); }
   .head { display: flex; flex-direction: column; justify-content: center; gap: 6px; min-width: 0; padding: 2px 10px 2px 8px; border-radius: 9px 0 0 9px; }
   .active .head { background: color-mix(in srgb, var(--ink) 9%, transparent); }
+  .held .head { box-shadow: inset 0 0 0 2.5px var(--ink); }
   .name { display: flex; align-items: center; gap: 7px; border: 0; padding: 0; background: none; font-weight: 650; text-align: left; min-width: 0; }
   .name i { flex: none; width: 10px; height: 16px; border-radius: 3px; background: var(--c); }
+  .head .field { min-height: 24px; height: 24px; padding: 0 7px; font-weight: 600; }
   .ways { display: flex; gap: 5px; }
   .ways button { flex: 1; min-height: 28px; padding: 2px 6px; border: 0; border-radius: 7px; font-size: 14px; font-weight: 600; background: color-mix(in srgb, var(--ink) 11%, transparent); }
   .ways button:hover { background: color-mix(in srgb, var(--ink) 18%, transparent); }
@@ -202,7 +230,9 @@
   .off .sound { opacity: 0.3; }
   .off .name { color: var(--ink-2); }
   .off .name i { opacity: 0.4; }
-  .over { position: absolute; inset: 24px 0 auto var(--head); height: calc(100% - 24px); pointer-events: none; overflow: hidden; }
+  .over { position: absolute; inset: 0 0 0 var(--head); pointer-events: none; overflow: hidden; }
   .over i { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--danger); }
+  .more { flex: none; height: 40px; margin-left: var(--head); border: 2px dashed color-mix(in srgb, var(--ink) 26%, transparent); border-radius: 8px; background: none; color: var(--ink-2); font-size: 14px; font-weight: 600; }
+  .more:hover { border-color: var(--ink); color: var(--ink); }
   .under canvas { height: 34px; flex: 1; min-width: 0; border-radius: 6px; background: color-mix(in srgb, var(--ink) 6%, transparent); }
 </style>

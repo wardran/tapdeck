@@ -10,7 +10,6 @@
   import Fades from '../components/Fades.svelte';
   import Swatches from '../components/Swatches.svelte';
   import Tracks from '../components/Tracks.svelte';
-  import Waveform from '../components/Waveform.svelte';
   import { detectTempo, part, skipSilence } from '../lib/analysis';
   import { engine } from '../lib/audio';
   import { reveal, stepIn } from '../lib/cliplist';
@@ -45,20 +44,23 @@
   let taps: number[] = [];
   let speed = $state(1);
   let stemming = $state(false);
-  /** Every audio at once, in lanes. */
-  const together = $derived(app.allTracks && (p?.sources.length ?? 0) > 1);
-  const length = $derived(together ? Math.max(...p!.sources.map((s) => s.duration)) : (source?.duration ?? 0));
+  /** The track itself was picked, by its name or with the arrow keys, not something in it. Only then does Delete remove it. */
+  let held = $state(false);
+  let naming = $state<string>();
+  $effect(() => {
+    if (app.selectedClips.length) held = false;
+  });
+  const length = $derived(Math.max(0, ...(p?.sources.map((s) => s.duration) ?? [])));
   const levels = () => p?.sources.map((s) => (app.hears(s.id) ? 1 : 0)) ?? [];
   $effect(() => {
-    const now = levels();
-    if (together) engine.fade(now);
+    engine.fade(levels());
   });
   // Audio that comes or goes while playing joins in or drops out.
   let was = '';
   $effect(() => {
     const now = p?.sources.map((s) => s.id).join() ?? '';
     untrack(() => {
-      if (was && now !== was && playing && together) seek(engine.position ?? cursor);
+      if (was && now !== was && playing) seek(engine.position ?? cursor);
       was = now;
     });
   });
@@ -101,8 +103,7 @@
     cursor = from;
     playing = true;
     const over = () => (playing = false);
-    if (together) engine.playTracks(p.sources.map((s) => s.id), levels(), from, over, speed);
-    else engine.play(source.id, from, undefined, over, speed);
+    engine.playTracks(p.sources.map((s) => s.id), levels(), from, over, speed);
   }
 
   function setSpeed(v: number) {
@@ -153,6 +154,7 @@
 
   function cutAt(t: number) {
     if (!source) return;
+    held = false;
     const at = clamp(t, 0, source.duration);
     mark = app.cutAt(source.id, at, mark);
     // Space then plays from the new cut.
@@ -234,27 +236,13 @@
   async function add(files: FileList | null) {
     if (!files?.length) return;
     const id = await app.addFiles([...files]);
-    if (id) sourceId = id;
+    if (!id) return;
+    stemming = false;
+    toTrack(id);
   }
 
-  function show(id: string) {
-    engine.stopPreview();
-    playing = false;
-    if (id !== source?.id) cursor = 0;
-    app.allTracks = false;
-    sourceId = id;
-    range = undefined;
-    stemming = false;
-  }
-
-  function showAll() {
-    engine.stopPreview();
-    playing = false;
-    stemming = false;
-    app.allTracks = true;
-  }
   $effect(() => {
-    if (together && p?.sources.length) untrack(ease);
+    if (p?.sources.length) untrack(ease);
   });
   function ease() {
     // A song and its stems are the same sound twice, which is loud and hides what muting does.
@@ -266,17 +254,66 @@
       app.toast(`${s.name} starts muted, because its stems play the same sound.`);
     }
   }
-  /** Goes to another lane. What was selected stays behind, so nothing out of view gets deleted. */
-  function toLane(id: string) {
+  /** Goes to another track. What was selected stays behind, so nothing out of view gets deleted. */
+  function toTrack(id: string) {
+    held = false;
     if (id === source?.id) return;
     app.selectedClips = [];
     listed = undefined;
     range = undefined;
     sourceId = id;
   }
-  function lane(by: number) {
+  function hold(id: string) {
+    toTrack(id);
+    app.selectedClips = [];
+    listed = undefined;
+    held = true;
+  }
+  function nextTrack(by: number) {
     const i = p!.sources.findIndex((s) => s.id === source?.id);
-    toLane(p!.sources[clamp(i + by, 0, p!.sources.length - 1)].id);
+    hold(p!.sources[clamp(i + by, 0, p!.sources.length - 1)].id);
+  }
+
+  function removeTrack(id: string) {
+    const all = p!.sources;
+    const i = all.findIndex((s) => s.id === id);
+    if (all.length < 2) {
+      app.toast('This is the only track. Add another one before you remove it.');
+      return;
+    }
+    const { name } = all[i];
+    if (id === source?.id) toTrack((all[i + 1] ?? all[i - 1]).id);
+    app.removeSource(id);
+    app.toast(`Removed ${name}. Ctrl Z brings it back.`);
+  }
+
+  /** The menu of a track, with its clip on top if the click was on one. */
+  function menu(e: MouseEvent, id?: string, clip?: Clip) {
+    const addAudio = { name: 'Add audio', key: 'A', run: () => adder.click() };
+    const at = { x: e.clientX, y: e.clientY };
+    if (!id) {
+      app.menu = { ...at, title: 'Tracks', items: [addAudio] };
+      return;
+    }
+    if (!clip) hold(id);
+    else if (!app.selectedClips.includes(clip.id)) app.selectedClips = [clip.id];
+    const what = picked.length > 1 ? plural(picked.length, 'clip') : 'clip';
+    app.menu = {
+      ...at, title: source?.name ?? '',
+      items: [
+        ...(clip ? [
+          { name: `Play ${what}`, key: 'Enter', run: () => hearClips(picked) },
+          { name: `Delete ${what}`, key: 'Delete', bad: true, run: () => app.deleteClips(app.selectedClips) },
+        ] : []),
+        { name: app.muted.includes(id) ? 'Unmute' : 'Mute', key: 'M', apart: !!clip, run: () => app.toggleMute(id) },
+        { name: app.solo.includes(id) ? 'Stop solo' : 'Solo', key: 'S', run: () => app.toggleSolo(id) },
+        { name: 'Rename', run: () => (naming = id) },
+        { name: 'Split into stems', run: openStems },
+        { ...addAudio, apart: true },
+        // With a clip selected, the Delete key is for the clip.
+        { name: 'Remove track', key: clip ? undefined : 'Delete', bad: true, run: () => removeTrack(id) },
+      ],
+    };
   }
 
   function openStems() {
@@ -300,16 +337,19 @@
     else if (e.code === 'KeyC') cutHere();
     else if (e.code === 'Enter' && range) makeClip();
     else if (e.code === 'Enter' && selected) hearClips([selected]);
-    else if (e.code === 'Escape') { range = undefined; mark = undefined; app.selectedClips = []; }
+    else if (e.code === 'Escape') { range = undefined; mark = undefined; app.selectedClips = []; held = false; }
     else if (e.code === 'Digit1') tool = 'cut';
     else if (e.code === 'Digit2') tool = 'select';
     else if (e.code === 'BracketLeft') finer(-1);
     else if (e.code === 'BracketRight') finer(1);
     else if ((e.code === 'Delete' || e.code === 'Backspace') && picked.length) app.deleteClips(app.selectedClips);
-    else if (together && e.code === 'KeyM') app.toggleMute(source.id);
-    else if (together && e.code === 'KeyS') app.toggleSolo(source.id);
+    // Not while the key is held down: a track takes its clips along.
+    else if ((e.code === 'Delete' || e.code === 'Backspace') && held && !e.repeat) removeTrack(source.id);
+    else if (e.code === 'KeyA' && !e.repeat) adder.click();
+    else if (e.code === 'KeyM') app.toggleMute(source.id);
+    else if (e.code === 'KeyS') app.toggleSolo(source.id);
     // With a clip selected they go through the clips instead, below.
-    else if (together && !browsing && !app.selectedClips.length && !(e.target instanceof HTMLInputElement) && (e.code === 'ArrowUp' || e.code === 'ArrowDown')) lane(e.code === 'ArrowUp' ? -1 : 1);
+    else if (p!.sources.length > 1 && !browsing && !app.selectedClips.length && !(e.target instanceof HTMLInputElement) && (e.code === 'ArrowUp' || e.code === 'ArrowDown')) nextTrack(e.code === 'ArrowUp' ? -1 : 1);
     else if (e.code === 'KeyJ' && joinable) app.joinClips(app.selectedClips);
     else if (!e.shiftKey && !(e.target instanceof HTMLInputElement) && (browsing || !/^Arrow(Left|Right)$/.test(e.code)) && browse(e.code)) { /* went to another clip */ }
     else if ((e.code === 'ArrowLeft' || e.code === 'ArrowRight') && p) {
@@ -335,20 +375,13 @@
   >
     <div class="bar">
       <div class="row grow">
-        {#if p.sources.length > 1}<button class="btn small tight all" title="See and hear every audio at once" aria-pressed={together} onclick={showAll}>All tracks</button>{/if}
-        <div class="files scroll">
-          {#each p.sources as s (s.id)}
-            <button class="btn small" {@attach (el) => { if (!together && s.id === source?.id) el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }} aria-pressed={!together && s.id === source?.id} onclick={() => show(s.id)}>
-              <span class="cut" style="max-width: 180px">{s.name}</span>
+        {#if !stemming}
+          <button class="btn small tight" title="You can also drop files on the tracks" onclick={() => adder.click()}>Add audio <kbd>A</kbd></button>
+          {#if source}
+            <button class="btn small num split" title="Takes {source.name} apart into vocals, drums, bass and the rest" onclick={openStems}>
+              {#if app.splitting?.source === source.id}Splitting {Math.round(app.splitting.done * 100)}%{:else}Split <span class="cut">{source.name}</span> into stems{/if}
             </button>
-          {/each}
-        </div>
-        {#if source && !together && p.sources.length > 1}
-          <button class="btn flat small bad tight" aria-label="Remove {source.name}" title="Remove this file and its clips" onclick={() => app.removeSource(source.id)}>×</button>
-        {/if}
-        <button class="btn flat small tight" onclick={() => adder.click()}>Add audio</button>
-        {#if source && !stemming && !together}
-          <button class="btn flat small num tight" title="Take the song apart into vocals, drums, bass and the rest" onclick={openStems}>{app.splitting?.source === source.id ? `Splitting ${Math.round(app.splitting.done * 100)}%` : 'Split into stems'}</button>
+          {/if}
         {/if}
         <input bind:this={adder} type="file" multiple hidden accept="audio/*,.mp3,.wav,.flac,.ogg,.m4a,.aac" onchange={() => { void add(adder.files); adder.value = ''; }} />
       </div>
@@ -363,17 +396,12 @@
     </div>
 
     {#if source && stemming}
-      {#key source.id}<Stems {source} onclose={() => (stemming = false)} onmade={show} />{/key}
+      {#key source.id}<Stems {source} onclose={() => (stemming = false)} onmade={(id) => { stemming = false; toTrack(id); }} />{/key}
     {:else}
-    {#if source && together}
+    {#if source}
       <Tracks
-        sources={p.sources} clips={p.clips} active={source.id} timing={p} {divisor} {tool} {mark}
-        {playing} bind:cursor bind:range snapTo={near} onpick={toLane} onseek={goTo} onhear={(c) => hearClips([c])} oncut={cutAt} onuncut={uncut}
-      />
-    {:else if source}
-      <Waveform
-        source={source.id} duration={source.duration} {clips} timing={p} {divisor} {tool} {mark}
-        {playing} bind:cursor bind:range snapTo={near} onseek={goTo} onhear={(c) => hearClips([c])} oncut={cutAt} onuncut={uncut}
+        sources={p.sources} clips={p.clips} active={source.id} {held} timing={p} {divisor} {tool} {mark}
+        {playing} bind:cursor bind:range bind:naming snapTo={near} onpick={toTrack} onhold={hold} onadd={() => adder.click()} onmenu={menu} onseek={goTo} onhear={(c) => hearClips([c])} oncut={cutAt} onuncut={uncut}
       />
     {/if}
 
@@ -402,7 +430,7 @@
       <label class="row"><input type="checkbox" bind:checked={snap} /> Snap</label>
     </div>
 
-    {#if !together || app.tools}<div class="lower">
+    {#if app.tools}<div class="lower">
       <section class="panel timing">
         <div class="row"><h2 class="grow">Timing</h2><button class="btn small" title="Starts a new tempo at the playhead" onclick={addPoint}>Add timing point</button></div>
         <ul class="points scroll">
@@ -429,7 +457,7 @@
 
       <section class="panel clips">
         <div class="row">
-          <h2 class="grow cut">{clips.length ? plural(clips.length, 'clip') : 'No clips yet'}{together ? ` in ${source?.name}` : ''}</h2>
+          <h2 class="grow cut">{clips.length ? plural(clips.length, 'clip') : 'No clips yet'}{p.sources.length > 1 ? ` in ${source?.name}` : ''}</h2>
           {#if unplaced.length}
             <button class="btn main" onclick={() => { app.fill(unplaced.map((c) => c.id)); app.chain = 0; app.page = 'map'; }}>Put {plural(unplaced.length, 'clip')} on keys</button>
           {:else if clips.length}
@@ -486,11 +514,9 @@
   .page { height: 100%; display: flex; flex-direction: column; gap: 12px; padding: 10px 24px 22px; }
   .bar { display: flex; justify-content: space-between; gap: 20px; }
   .bar .row { gap: 6px; }
-  .files { display: flex; gap: 8px; padding: 2px 2px 5px; min-width: 0; }
-  .files .btn, .tight { flex: none; }
-  .all { margin: 2px 2px 5px; }
-  /* The names of the audio need the room more. */
-  @media (max-width: 1180px) { .label kbd { display: none; } }
+  .tight { flex: none; }
+  .split { min-width: 0; gap: 5px; }
+  .split .cut { max-width: 210px; }
   .label { font-weight: 600; white-space: nowrap; }
   .transport { display: flex; align-items: center; gap: 8px; }
   .speed button { padding-inline: 7px; font-size: 14px; }

@@ -46,6 +46,15 @@ interface Confirm {
   run: () => void;
 }
 
+/** What a right click offers. */
+interface Menu {
+  title: string;
+  x: number;
+  y: number;
+  /** `apart` starts a new group. */
+  items: { name: string; key?: string; bad?: boolean; apart?: boolean; run: () => void }[];
+}
+
 class App {
   page = $state<PageId>('library');
   projects = $state<Project[]>([]);
@@ -62,19 +71,18 @@ class App {
   busy = $state<string>();
   toasts = $state<Toast[]>([]);
   confirm = $state<Confirm>();
+  menu = $state.raw<Menu>();
   saving = $state<'saved' | 'saving' | 'failed'>('saved');
   /** Changes when decoded audio changes, so views can redraw. */
   audioVersion = $state(0);
 
-  /** Chop shows every audio at once. */
-  allTracks = $state(false);
-  /** The timing and clips are open under the lanes. */
+  /** The timing and clips are open under the tracks in Chop. */
   tools = $state(true);
-  /** Audio silenced or singled out there. It's only for listening, so it isn't saved. */
+  /** Tracks silenced or singled out in Chop. It's only for listening, so it isn't saved. */
   muted = $state<string[]>([]);
   solo = $state<string[]>([]);
 
-  /** Whether an audio can be heard in All tracks. */
+  /** Whether a track can be heard in Chop. */
   hears(source: string) {
     const solo = this.solo.filter((id) => this.project?.sources.some((s) => s.id === id));
     return solo.length ? solo.includes(source) : !this.muted.includes(source);
@@ -367,6 +375,8 @@ class App {
       this.audioVersion++;
       this.saving = 'saving';
       await this.flush();
+      // They would play over the start of the song.
+      this.muted = [drums[0].id];
       this.page = 'perform';
     });
   }
@@ -471,6 +481,14 @@ class App {
       this.commit();
       return added.at(-1)?.id;
     });
+  }
+
+  renameSource(id: string, name: string) {
+    const s = this.project!.sources.find((s) => s.id === id);
+    name = name.trim().slice(0, 80);
+    if (!s || !name || name === s.name) return;
+    s.name = name;
+    this.commit();
   }
 
   removeSource(id: string) {

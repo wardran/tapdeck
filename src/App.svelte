@@ -1,6 +1,7 @@
 <script lang="ts">
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { onMount } from 'svelte';
+  import Menu from './components/Menu.svelte';
   import UpdateCard from './components/UpdateCard.svelte';
   import WindowButtons from './components/WindowButtons.svelte';
   import { engine } from './lib/audio';
@@ -193,6 +194,8 @@
 <div class="toasts" aria-live="polite">
   {#each app.toasts as t (t.id)}<div class="toast" class:bad={t.bad}>{t.text}</div>{/each}
 </div>
+
+{#if app.menu}<Menu />{/if}
 
 <UpdateCard />
 
