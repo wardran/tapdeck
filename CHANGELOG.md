@@ -2,6 +2,10 @@
 
 The newest version's list is shown in the app when it offers the update. Keep it short and plain.
 
+## 0.13.1
+
+- The tracks in All tracks are taller, so they are easier to read and cut.
+
 ## 0.13.0
 
 - See and hear all your audio at once: choose All tracks in Chop. Every audio gets its own lane under one timeline.
