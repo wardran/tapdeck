@@ -2,6 +2,12 @@
 
 The newest version's list is shown in the app when it offers the update. Keep it short and plain.
 
+## 0.14.0
+
+- Chop shows all your audio as tracks in one place, without tabs.
+- Add a track with A. Click a track's name and press Delete to remove it. Ctrl Z brings it back.
+- Right-click a track to rename it, split it into stems and more. Right-click a clip to play or delete it.
+
 ## 0.13.1
 
 - The tracks in All tracks are taller, so they are easier to read and cut.
