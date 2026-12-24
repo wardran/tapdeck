@@ -335,8 +335,8 @@
   >
     <div class="bar">
       <div class="row grow">
+        {#if p.sources.length > 1}<button class="btn small tight all" title="See and hear every audio at once" aria-pressed={together} onclick={showAll}>All tracks</button>{/if}
         <div class="files scroll">
-          {#if p.sources.length > 1}<button class="btn small" title="See and hear every audio at once" aria-pressed={together} onclick={showAll}>All tracks</button>{/if}
           {#each p.sources as s (s.id)}
             <button class="btn small" {@attach (el) => { if (!together && s.id === source?.id) el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }} aria-pressed={!together && s.id === source?.id} onclick={() => show(s.id)}>
               <span class="cut" style="max-width: 180px">{s.name}</span>
@@ -488,6 +488,9 @@
   .bar .row { gap: 6px; }
   .files { display: flex; gap: 8px; padding: 2px 2px 5px; min-width: 0; }
   .files .btn, .tight { flex: none; }
+  .all { margin: 2px 2px 5px; }
+  /* The names of the audio need the room more. */
+  @media (max-width: 1180px) { .label kbd { display: none; } }
   .label { font-weight: 600; white-space: nowrap; }
   .transport { display: flex; align-items: center; gap: 8px; }
   .speed button { padding-inline: 7px; font-size: 14px; }
