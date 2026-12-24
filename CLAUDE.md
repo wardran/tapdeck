@@ -55,6 +55,7 @@ The README has a table of the main files. In short:
 
 - Keyboard lights: never write a keyboard's stored lighting more than once to put it back. That storage wears out. Send nothing to a device that hasn't been identified.
 - None of the light routes has been tried on real hardware yet. The OpenRGB route was tested with the real OpenRGB program, 0.9 and 1.1, and its built-in pretend keyboards: `"DebugDevices": {"devices": [{"type": "keyboard", "keyboard": true}]}` in `OpenRGB.json`. The Wooting route sends the same bytes as Wooting's own SDK, and the Vial and Keychron ones ran against the lighting code of the real firmware, built as a program. The others were only checked against their documentation and stand-ins.
+- Many keyboards in OpenRGB have no live mode, and its "custom mode" request then picks one that saves every change. So only a keyboard with a `Direct` mode that has a colour per light and isn't marked as saving is used, and `check_mode` makes sure it stays in that mode. Up to 0.15.0 nothing checked this.
 - Vial and Keychron keep lighting in memory until told to save. Never send the save commands: 0x09, or 0xA8 0x02 on a Keychron. Their own lighting is read first and put back at the end, so a keyboard whose lights are off is left alone.
 - A light route is given up after three errors in a minute only if it's `fragile`, meaning straight over USB, where the lights may have made the keyboard restart. Lighting apps come and go, so those are always tried again.
 - The Attack Shark X68 HE was considered and dropped: it can't light single keys live.

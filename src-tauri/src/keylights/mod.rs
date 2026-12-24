@@ -334,7 +334,9 @@ pub fn finder(route: Route, saved: PathBuf) -> impl FnMut() -> Found + Send {
             Route::Auto => {
                 // OpenRGB only answers when someone started its server, so that comes before guessing.
                 let mut problem = None;
-                for look in [&redragon as &dyn Fn() -> Option<Found>, &wooting, &keychron, &vial, &|| openrgb().ok().map(Ok), &standard] {
+                // Most people don't have it running, so only a keyboard it can't light is worth a word.
+                let openrgb = || Some(openrgb()).filter(|f| !matches!(f, Err(e) if !e.starts_with(openrgb::NOT_LIVE)));
+                for look in [&redragon as &dyn Fn() -> Option<Found>, &wooting, &keychron, &vial, &openrgb, &standard] {
                     match look() {
                         Some(Ok(k)) => return Ok(k),
                         Some(Err(e)) => problem = problem.or(Some(e)),

@@ -2,6 +2,11 @@
 
 The newest version's list is shown in the app when it offers the update. Keep it short and plain.
 
+## 0.15.1
+
+- Safer keyboard lights through OpenRGB. Some keyboards there save every light change, which wears them out. Tapdeck now leaves those alone and says so in Settings.
+- If you light your keyboard through OpenRGB, please update.
+
 ## 0.15.0
 
 - Chop has a metronome: the button next to the speeds, or T. It clicks on your grid while something plays, and follows when you change the tempo or the start of bar 1. With nothing playing, it clicks at the tempo by itself.

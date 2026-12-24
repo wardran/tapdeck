@@ -1,10 +1,13 @@
 //! Any keyboard OpenRGB supports, through the server in the OpenRGB app.
 //! Written from the protocol description that ships with OpenRGB.
+//!
+//! Some keyboards there have no live mode: they save every change, in storage
+//! that wears out. Those are never sent anything.
 
 use std::{
     io::{ErrorKind, Read, Write},
     net::{SocketAddr, TcpStream},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use super::{Board, Frame, KEYS, RESTING};
@@ -26,16 +29,32 @@ const KEYBOARD: i32 = 5;
 const LAPTOP: i32 = 19;
 const TOO_BIG: usize = 8 << 20;
 
+/// OpenRGB's mark for a mode that writes every change to the keyboard's storage.
+const SAVES_ITSELF: i32 = 1 << 9;
+/// How a mode is coloured: each light its own, or a few colours for all.
+const PER_LIGHT: i32 = 1;
+const PER_MODE: i32 = 2;
+/// How often to see if OpenRGB still has the keyboard in its live mode.
+const LOOK: Duration = Duration::from_secs(1);
+/// How the message about keyboards without a live mode starts.
+pub const NOT_LIVE: &str = "OpenRGB can't light this keyboard live";
+
 struct Keyboard {
     id: u32,
     name: String,
     /// For each light, which of `KEYS` it shows.
     leds: Vec<usize>,
+    /// It can show lights without saving them.
+    live: bool,
+    /// That's also the mode it is in now.
+    showing: bool,
 }
 
 pub struct OpenRgb {
     stream: TcpStream,
+    version: u32,
     keyboards: Vec<Keyboard>,
+    looked: Instant,
     /// The device list changed, so the ids may belong to something else now.
     stale: bool,
 }
@@ -49,28 +68,53 @@ impl OpenRgb {
         let wait = Some(Duration::from_secs(3));
         let _ = stream.set_nodelay(true);
         stream.set_read_timeout(wait).and_then(|_| stream.set_write_timeout(wait)).map_err(|e| e.to_string())?;
-        let mut me = Self { stream, keyboards: Vec::new(), stale: false };
+        let mut me = Self { stream, version: VERSION, keyboards: Vec::new(), looked: Instant::now(), stale: false };
 
         me.send(0, CLIENT_NAME, b"Tapdeck\0")?;
         me.send(0, PROTOCOL_VERSION, &VERSION.to_le_bytes())?;
         let theirs = u32_of(&me.reply(PROTOCOL_VERSION).map_err(|_| "This OpenRGB is too old. Update it and try again.")?)?;
-        let version = theirs.min(VERSION);
+        me.version = theirs.min(VERSION);
         me.send(0, CONTROLLER_COUNT, &[])?;
         let count = u32_of(&me.reply(CONTROLLER_COUNT)?)?;
+        let mut refused = None;
         for id in 0..count.min(256) {
-            me.send(id, CONTROLLER_DATA, &version.to_le_bytes())?;
-            let data = me.reply(CONTROLLER_DATA)?;
-            if let Some(k) = parse(id, &data, version).ok_or("OpenRGB sent something Tapdeck could not read.")? {
-                me.keyboards.push(k);
+            match me.device(id)? {
+                Some(k) if k.live => me.keyboards.push(k),
+                Some(k) => refused = Some(k.name),
+                None => {}
             }
         }
         if me.keyboards.is_empty() {
+            if let Some(name) = refused {
+                return Err(format!("{NOT_LIVE}: {name}. It would save every change, which wears it out, so Tapdeck leaves it alone."));
+            }
             return Err("OpenRGB is running, but it doesn't list a keyboard with a light under each key.".into());
         }
         for id in me.keyboards.iter().map(|k| k.id).collect::<Vec<_>>() {
+            // OpenRGB takes "Direct" for this if there is one, and `live` makes sure of that.
             me.send(id, CUSTOM_MODE, &[])?;
         }
+        me.looked = Instant::now();
         Ok(me)
+    }
+
+    /// What OpenRGB says about a device. None if it isn't a keyboard with lights to use.
+    fn device(&mut self, id: u32) -> Result<Option<Keyboard>, String> {
+        self.send(id, CONTROLLER_DATA, &self.version.to_le_bytes())?;
+        let data = self.reply(CONTROLLER_DATA)?;
+        parse(id, &data, self.version).ok_or("OpenRGB sent something Tapdeck could not read.".into())
+    }
+
+    /// Someone can pick another mode in OpenRGB at any time, also one that saves.
+    /// Failing here means nothing more is sent before the live mode is back on.
+    fn check_mode(&mut self) -> Result<(), String> {
+        for id in self.keyboards.iter().map(|k| k.id).collect::<Vec<_>>() {
+            if !self.device(id)?.is_some_and(|k| k.showing) {
+                return Err("Another light mode was picked in OpenRGB. Taking the lights back.".into());
+            }
+        }
+        self.looked = Instant::now();
+        Ok(())
     }
 
     fn send(&mut self, device: u32, id: u32, data: &[u8]) -> Result<(), String> {
@@ -135,6 +179,9 @@ impl Board for OpenRgb {
 
     fn show(&mut self, frame: &Frame) -> Result<(), String> {
         self.check_news()?;
+        if self.looked.elapsed() >= LOOK {
+            self.check_mode()?;
+        }
         for i in 0..self.keyboards.len() {
             let k = &self.keyboards[i];
             let size = 6 + k.leds.len() * 4;
@@ -152,10 +199,13 @@ impl Board for OpenRgb {
 
     /// OpenRGB forgets the lights when it looks for devices again.
     fn idle(&mut self) -> Result<(), String> {
-        self.check_news()
+        self.check_news()?;
+        self.check_mode()
     }
 
     fn finish(&mut self) -> Result<(), String> {
+        self.check_news()?;
+        self.check_mode()?;
         // OpenRGB has no "undo", so leave an even light to type by.
         self.show(&[90; super::FRAME])
     }
@@ -199,11 +249,18 @@ fn parse(id: u32, data: &[u8], version: u32) -> Option<Option<Keyboard>> {
         r.text()?;
     }
     let modes = r.u16()?;
-    r.i32()?;
-    for _ in 0..modes {
-        r.text()?;
+    let active = r.i32()?;
+    // Which one is "Direct", and whether it's really live.
+    let mut direct = None;
+    for i in 0..modes {
+        let mode = r.text()?;
         // Value, flags, speed and colour limits, speed, direction, colour mode; brightness from 3
-        r.take(if version >= 3 { 48 } else { 36 })?;
+        let about = r.take(if version >= 3 { 48 } else { 36 })?;
+        let number = |at: usize| i32::from_le_bytes(about[at..at + 4].try_into().unwrap());
+        let (flags, coloring) = (number(4), number(about.len() - 4));
+        if direct.is_none() && mode == "Direct" && matches!(coloring, PER_LIGHT | PER_MODE) {
+            direct = Some((i as i32, coloring == PER_LIGHT && flags & SAVES_ITSELF == 0));
+        }
         let colors = r.u16()?;
         r.take(colors * 4)?;
     }
@@ -223,7 +280,9 @@ fn parse(id: u32, data: &[u8], version: u32) -> Option<Option<Keyboard>> {
     let keys: Vec<_> = names.iter().map(|n| if japanese { key_on_japanese(n) } else { key_named(n) }).collect();
     let useful = matches!(kind, KEYBOARD | LAPTOP) && keys.iter().flatten().count() >= 20;
     let leds = keys.into_iter().map(|k| k.unwrap_or(RESTING)).collect();
-    Some(useful.then_some(Keyboard { id, name, leds }))
+    let live = direct.is_some_and(|(_, live)| live);
+    let showing = live && direct.is_some_and(|(i, _)| i == active);
+    Some(useful.then_some(Keyboard { id, name, leds, live, showing }))
 }
 
 /// Names go by the place on a US keyboard, whatever is printed on the key. The
@@ -278,7 +337,11 @@ fn key_named(led: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{net::TcpListener, sync::mpsc, thread};
+    use std::{
+        net::TcpListener,
+        sync::{mpsc, Arc, Mutex},
+        thread,
+    };
 
     fn text(out: &mut Vec<u8>, s: &str) {
         out.extend((s.len() as u16 + 1).to_le_bytes());
@@ -286,20 +349,31 @@ mod tests {
         out.push(0);
     }
 
-    /// A controller laid out field by field as the protocol description says, version 3.
+    /// Name, flags and colour mode, as in OpenRGB's own code.
+    type Mode = (&'static str, u32, u32);
+    const LIVE: [Mode; 2] = [("Direct", 1 << 5, 1), ("Static", 1 << 6 | 1 << 9, 2)];
+    /// Most EVision, Cherry and Sinowealth keyboards, and MSI's Vigor GK30.
+    const SAVING: [Mode; 2] = [("Custom", 1 << 4 | 1 << 5 | 1 << 9, 1), ("Static", 1 << 4 | 1 << 6 | 1 << 9, 2)];
+
     fn controller(kind: i32, name: &str, leds: &[&str]) -> Vec<u8> {
+        with_modes(kind, name, leds, &LIVE, 0)
+    }
+
+    /// A controller laid out field by field as the protocol description says, version 3.
+    fn with_modes(kind: i32, name: &str, leds: &[&str], modes: &[Mode], active: i32) -> Vec<u8> {
         let mut b = Vec::new();
         b.extend(kind.to_le_bytes());
         for s in [name, "Vendor", "A device", "1.0", "", "HID: x"] {
             text(&mut b, s);
         }
-        b.extend(2u16.to_le_bytes());
-        b.extend(0i32.to_le_bytes());
-        for (mode, colors) in [("Direct", 0u16), ("Static", 1)] {
+        b.extend((modes.len() as u16).to_le_bytes());
+        b.extend(active.to_le_bytes());
+        for (i, (mode, flags, coloring)) in modes.iter().enumerate() {
             text(&mut b, mode);
-            for v in 0..12u32 {
+            for v in [i as u32, *flags, 0, 0, 0, 0, 0, 0, 0, 0, 0, *coloring] {
                 b.extend(v.to_le_bytes());
             }
+            let colors = (*coloring == 2) as u16;
             b.extend(colors.to_le_bytes());
             b.extend(vec![7; colors as usize * 4]);
         }
@@ -411,6 +485,83 @@ mod tests {
         change.send(()).unwrap();
         thread::sleep(Duration::from_millis(100));
         assert!(o.idle().is_err() && o.show(&frame).is_err(), "must look again when devices change");
+    }
+
+    /// Stands in for OpenRGB with these keyboards, and passes on whatever isn't a question.
+    fn shelf(boards: Vec<Vec<u8>>) -> (String, Seen, Arc<Mutex<Vec<Vec<u8>>>>) {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap().to_string();
+        let (tx, rx) = mpsc::channel();
+        let boards = Arc::new(Mutex::new(boards));
+        let shared = boards.clone();
+        thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            while let Some((dev, id, d)) = packet(&mut s) {
+                match id {
+                    PROTOCOL_VERSION => answer(&mut s, 0, id, &5u32.to_le_bytes()),
+                    CONTROLLER_COUNT => answer(&mut s, 0, id, &(shared.lock().unwrap().len() as u32).to_le_bytes()),
+                    CONTROLLER_DATA => {
+                        let b = shared.lock().unwrap()[dev as usize].clone();
+                        answer(&mut s, dev, id, &b);
+                    }
+                    CLIENT_NAME => {}
+                    _ => drop(tx.send((dev, id, d))),
+                }
+            }
+        });
+        (addr, rx, boards)
+    }
+
+    #[test]
+    fn a_keyboard_that_saves_every_change_is_sent_nothing() {
+        let names = names();
+        let leds: Vec<&str> = names.iter().map(String::as_str).collect();
+        let modes: [&[Mode]; 5] = [
+            &SAVING,
+            // Skyloong GK68HE Pro: a Direct that saves.
+            &[("Direct", 1 << 4 | 1 << 6 | 1 << 9, 2)],
+            &[("Direct", 1 << 5 | 1 << 9, 1)],
+            // Alienware and older Sinowealth ones: not marked, but not live either.
+            &[("Static", 1 << 4 | 1 << 5 | 1 << 8, 1)],
+            &[("Static", 1 << 6, 2), ("Custom", 1 << 5, 1)],
+        ];
+        for m in modes {
+            let (addr, seen, _) = shelf(vec![with_modes(5, "Saver", &leds, m, 0)]);
+            let e = OpenRgb::connect(&addr).err().unwrap();
+            assert!(e.starts_with(NOT_LIVE) && e.contains("Saver"), "{e}");
+            assert!(seen.recv_timeout(Duration::from_millis(150)).is_err(), "something was sent to {m:?}");
+        }
+    }
+
+    #[test]
+    fn next_to_a_live_one_only_that_is_lit() {
+        let names = names();
+        let leds: Vec<&str> = names.iter().map(String::as_str).collect();
+        let (addr, seen, _) = shelf(vec![with_modes(5, "Saver", &leds, &SAVING, 0), controller(5, "Board", &leds)]);
+        let mut o = OpenRgb::connect(&addr).unwrap();
+        assert_eq!(o.name(), "Board (through OpenRGB)");
+        o.show(&[9; super::super::FRAME]).unwrap();
+        o.finish().unwrap();
+        drop(o);
+        let sent: Vec<_> = seen.iter().map(|(dev, id, _)| (dev, id)).collect();
+        assert_eq!(sent, [(1, CUSTOM_MODE), (1, UPDATE_LEDS), (1, UPDATE_LEDS)]);
+    }
+
+    #[test]
+    fn stops_when_another_mode_is_picked_in_openrgb() {
+        let names = names();
+        let leds: Vec<&str> = names.iter().map(String::as_str).collect();
+        let modes = [LIVE[0], SAVING[0]];
+        let (addr, seen, boards) = shelf(vec![with_modes(5, "Board", &leds, &modes, 0)]);
+        let mut o = OpenRgb::connect(&addr).unwrap();
+        o.idle().unwrap();
+        boards.lock().unwrap()[0] = with_modes(5, "Board", &leds, &modes, 1);
+        assert!(o.idle().is_err(), "noticed while nothing plays");
+        assert!(o.finish().is_err(), "and when it's switched off");
+        thread::sleep(LOOK);
+        assert!(o.show(&[9; super::super::FRAME]).is_err(), "and while playing");
+        drop(o);
+        assert_eq!(seen.iter().map(|(_, id, _)| id).collect::<Vec<_>>(), [CUSTOM_MODE]);
     }
 
     #[test]

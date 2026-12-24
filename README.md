@@ -50,7 +50,7 @@ Pick your keyboard in the list, or leave it on Find it for me.
 | Any keyboard that works with Windows Dynamic Lighting | Nothing extra. Uses the open USB lighting standard, so it works on Mac and Linux too |
 | Razer | Razer Synapse open, with Chroma Connect on |
 | SteelSeries | SteelSeries GG open |
-| Logitech, Corsair, HyperX, ASUS and anything else [OpenRGB](https://openrgb.org) can light | OpenRGB open, with its server started on the SDK Server tab |
+| Logitech, Corsair, HyperX, ASUS and anything else [OpenRGB](https://openrgb.org) can light | OpenRGB open, with its server started on the SDK Server tab. The keyboard needs a mode called Direct there. Without one it would save every change, which wears it out, so Tapdeck leaves it alone |
 
 When you turn the switch off or close Tapdeck, the keyboard gets its own lighting back. With OpenRGB it is left on an even light. If Tapdeck is ever cut off and the lights stay frozen, unplug the keyboard for a moment. With a Redragon, you can also open and close Tapdeck once.
 
