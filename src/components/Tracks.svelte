@@ -188,13 +188,13 @@
   .ruler { position: sticky; top: 0; z-index: 2; flex: none; padding-left: var(--head); background: var(--raised); box-shadow: 0 5px 0 var(--raised); }
   .ruler canvas { height: 24px; }
   canvas { display: block; width: 100%; touch-action: none; }
-  .lane { flex: none; height: 56px; display: grid; grid-template-columns: var(--head) minmax(0, 1fr); }
-  .head { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; padding: 2px 10px 2px 8px; border-radius: 9px 0 0 9px; }
+  .lane { flex: none; height: 68px; display: grid; grid-template-columns: var(--head) minmax(0, 1fr); }
+  .head { display: flex; flex-direction: column; justify-content: center; gap: 6px; min-width: 0; padding: 2px 10px 2px 8px; border-radius: 9px 0 0 9px; }
   .active .head { background: color-mix(in srgb, var(--ink) 9%, transparent); }
   .name { display: flex; align-items: center; gap: 7px; border: 0; padding: 0; background: none; font-weight: 650; text-align: left; min-width: 0; }
   .name i { flex: none; width: 10px; height: 16px; border-radius: 3px; background: var(--c); }
   .ways { display: flex; gap: 5px; }
-  .ways button { flex: 1; min-height: 26px; padding: 2px 6px; border: 0; border-radius: 7px; font-size: 14px; font-weight: 600; background: color-mix(in srgb, var(--ink) 11%, transparent); }
+  .ways button { flex: 1; min-height: 28px; padding: 2px 6px; border: 0; border-radius: 7px; font-size: 14px; font-weight: 600; background: color-mix(in srgb, var(--ink) 11%, transparent); }
   .ways button:hover { background: color-mix(in srgb, var(--ink) 18%, transparent); }
   .ways .mute[aria-pressed='true'] { background: var(--ink); color: var(--raised); }
   .ways .solo[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); }
