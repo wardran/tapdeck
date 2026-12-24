@@ -2,6 +2,13 @@
 
 The newest version's list is shown in the app when it offers the update. Keep it short and plain.
 
+## 0.15.2
+
+- The metronome in Chop starts and stops with the playback.
+- Every way of lighting a keyboard was checked again, and Tapdeck no longer sends anything known to save on the keyboard, which would wear it out.
+- A Redragon stays on an even light when you close Tapdeck. Unplug it for a moment to get its own lights back.
+- A few more keyboards in OpenRGB are left alone, because they save every time. If another light mode keeps being picked in OpenRGB, Tapdeck switches its lights off.
+
 ## 0.15.1
 
 - Safer keyboard lights through OpenRGB. Some keyboards there save every light change, which wears them out. Tapdeck now leaves those alone and says so in Settings.
