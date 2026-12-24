@@ -2,6 +2,11 @@
 
 The newest version's list is shown in the app when it offers the update. Keep it short and plain.
 
+## 0.14.1
+
+- Solo in Chop plays only that track, and pressing it on another track switches to that one. Hold Ctrl to solo several.
+- To choose which tracks play together, use Mute.
+
 ## 0.14.0
 
 - Chop shows all your audio as tracks in one place, without tabs.
