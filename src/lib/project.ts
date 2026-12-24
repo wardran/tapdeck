@@ -40,7 +40,7 @@ export function readProject(raw: unknown): Project {
   }
   const sources: Source[] = list(p.sources, 500)
     .filter((s) => typeof s.id === 'string' && typeof s.file === 'string' && FILE.test(s.file))
-    .map((s) => ({ id: s.id as string, name: str(s.name, 'Audio'), file: s.file as string, duration: num(s.duration, 0, 0, 1e5) }));
+    .map((s) => ({ id: s.id as string, name: str(s.name, 'Audio'), file: s.file as string, duration: num(s.duration, 0, 0, 1e5), ...(num(s.gain, 1, 1, 16) > 1 ? { gain: num(s.gain, 1, 1, 16) } : {}) }));
   const sourceIds = new Set(sources.map((s) => s.id));
   const clips: Clip[] = list(p.clips, 5000)
     .filter((c) => typeof c.id === 'string' && sourceIds.has(c.source as string))

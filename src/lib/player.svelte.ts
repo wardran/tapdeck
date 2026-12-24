@@ -247,7 +247,7 @@ class Player {
     engine.tape.stopAll();
     for (const code of Object.keys(this.down)) this.board.release(code);
     this.down = {};
-    metronome.follow();
+    metronome.alone();
   }
 
   async exportTake(take: Take) {

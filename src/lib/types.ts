@@ -6,6 +6,8 @@ export interface Source {
   name: string;
   file: string;
   duration: number;
+  /** How much louder it is than its file. A file can't hold the peaks of some stems, so those are stored quieter. */
+  gain?: number;
 }
 
 /** A stretch of a source, in seconds. This is what a key plays. */

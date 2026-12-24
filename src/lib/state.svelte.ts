@@ -1,10 +1,11 @@
 import { analyse, colorOf, detectTempo, makePeaks, skipSilence, type Analysis, type Peaks } from './analysis';
-import { encodeWav, engine } from './audio';
+import { amplify, encodeWav, engine, peakOf } from './audio';
 import { pack, unpack } from './bundle';
 import { placeName, type Timing } from './grid';
 import { CHAINS, fillOrder, MAX_CHAINS } from './keys';
 import { aboutUnread, blankProject, newPad, readProject } from './project';
 import { splitQuick, splitWithModel, type Progress, type Stems } from './stems';
+import { volumesIn } from './stems/mend';
 import { store } from './storage';
 import type { Clip, Light, Pad, PageId, Project, Settings, Source } from './types';
 import { baseName, breathe, plural, uid } from './util';
@@ -337,16 +338,43 @@ class App {
         this.adopt(project);
         for (const s of project.sources) {
           try {
-            engine.buffers.set(s.id, await engine.decode(await store.readAudio(id, s.file)));
+            const buffer = await engine.decode(await store.readAudio(id, s.file));
+            engine.buffers.set(s.id, s.gain ? amplify(buffer, s.gain) : buffer);
           } catch {
             this.toast(`"${s.name}" could not be loaded, so its clips will be silent.`, true);
           }
         }
+        this.mendStems();
         await this.tidy();
         this.audioVersion++;
       }
       this.page = page;
     });
+  }
+
+  /** Gives stems that were once saved too quietly their volume back, by comparing them with their song. */
+  private mendStems() {
+    const p = this.project!;
+    let some = false;
+    for (const song of p.sources) {
+      const whole = engine.buffers.get(song.id);
+      // Reading them at another sample rate can round the length differently.
+      const parts = p.sources.filter((s) => s !== song && whole && Math.abs((engine.buffers.get(s.id)?.length ?? 0) - whole.length) < 32);
+      if (!whole || parts.length < 2) continue;
+      const sounds = parts.map((s) => engine.buffers.get(s.id)!);
+      volumesIn(whole, sounds).forEach((gain, i) => {
+        // Turned down, its highest peak was put right at 1. Others were made that quiet on purpose.
+        if (!gain || gain < 1.004 || parts[i].gain || peakOf(sounds[i]) < 0.99) return;
+        parts[i].gain = gain;
+        amplify(sounds[i], gain);
+        some = true;
+      });
+    }
+    if (!some) return;
+    // Not a step for Undo.
+    this.present = JSON.stringify(p);
+    this.queueSave();
+    this.toast('Some stems here were saved too quietly. They are as loud as in the song again.');
   }
 
   /** Starts a project around a song, already cut and laid out so it plays at once. */
@@ -460,10 +488,10 @@ class App {
     }
   }
 
-  private async addSource(name: string, bytes: Uint8Array<ArrayBuffer>, buffer: AudioBuffer): Promise<Source> {
+  private async addSource(name: string, bytes: Uint8Array<ArrayBuffer>, buffer: AudioBuffer, gain = 1): Promise<Source> {
     const ext = /\.([A-Za-z0-9]{1,5})$/.exec(name)?.[1].toLowerCase() ?? 'audio';
     const id = uid('s');
-    const source: Source = { id, name: baseName(name).slice(0, 80) || 'Audio', file: `${id}.${ext}`, duration: buffer.duration };
+    const source: Source = { id, name: baseName(name).slice(0, 80) || 'Audio', file: `${id}.${ext}`, duration: buffer.duration, ...(gain > 1 ? { gain } : {}) };
     await store.writeAudio(this.project!.id, source.file, bytes);
     engine.buffers.set(id, buffer);
     this.project!.sources.push(source);
@@ -553,7 +581,8 @@ class App {
       for (const { name, make } of made) {
         await breathe();
         const buffer = make();
-        const source = await this.addSource(`${name}.wav`, encodeWav(buffer), buffer);
+        const gain = Math.max(1, peakOf(buffer));
+        const source = await this.addSource(`${name}.wav`, encodeWav(buffer, 1 / gain), buffer, gain);
         last = source.id;
         if (cuts.length) await this.analysisOf(last);
         for (const c of cuts) {

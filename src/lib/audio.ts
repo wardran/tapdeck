@@ -382,8 +382,8 @@ class Engine {
     p?.stop();
   }
 
-  /** What the preview is playing: how fast, and up to where in the file. */
-  get previewing(): { speed: number; to: number } | undefined {
+  /** What the preview is playing: how fast, from where to where in the file, and when it began on the audio clock. */
+  get previewing(): { speed: number; from: number; to: number; at: number } | undefined {
     return this.preview;
   }
 
@@ -440,7 +440,23 @@ export function styleOf(project: Project, take: Take, { chain, code, clip }: Tak
   return take.styles?.[clip];
 }
 
-export function encodeWav(buffer: AudioBuffer): Uint8Array<ArrayBuffer> {
+/** The highest peak of a sound. A file can hold up to 1. */
+export function peakOf(buffer: AudioBuffer): number {
+  let peak = 0;
+  for (let c = 0; c < buffer.numberOfChannels; c++) for (const v of buffer.getChannelData(c)) peak = Math.max(peak, Math.abs(v));
+  return peak;
+}
+
+export function amplify(buffer: AudioBuffer, gain: number): AudioBuffer {
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    const data = buffer.getChannelData(c);
+    for (let i = 0; i < data.length; i++) data[i] *= gain;
+  }
+  return buffer;
+}
+
+/** A sound as a WAV file, at a level of its own if it needs one to fit. */
+export function encodeWav(buffer: AudioBuffer, level = 1): Uint8Array<ArrayBuffer> {
   const channels = Math.min(2, buffer.numberOfChannels);
   const data = Array.from({ length: channels }, (_, i) => buffer.getChannelData(i));
   const bytes = new Uint8Array(44 + buffer.length * channels * 2);
@@ -461,7 +477,7 @@ export function encodeWav(buffer: AudioBuffer): Uint8Array<ArrayBuffer> {
   const pcm = new Int16Array(bytes.buffer, 44);
   for (let i = 0; i < buffer.length; i++) {
     for (let c = 0; c < channels; c++) {
-      pcm[i * channels + c] = Math.round(Math.max(-1, Math.min(1, data[c][i])) * 32767);
+      pcm[i * channels + c] = Math.round(Math.max(-1, Math.min(1, data[c][i] * level)) * 32767);
     }
   }
   return bytes;

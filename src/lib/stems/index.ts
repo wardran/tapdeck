@@ -30,23 +30,15 @@ export function splitQuick(buffer: AudioBuffer, signal: AbortSignal, progress: (
   });
 }
 
-/** One sound out of several, turned down only if it would clip. */
+/** One sound out of several. Parts of a loud song can go over 1, and stay that way: turned down, they wouldn't add up to the song any more. */
 export function mix(parts: { buffer: AudioBuffer; level: number }[]): AudioBuffer {
   const { length, sampleRate } = parts[0].buffer;
   const out = new AudioBuffer({ length, numberOfChannels: 2, sampleRate });
-  let peak = 0;
   for (let c = 0; c < 2; c++) {
     const o = out.getChannelData(c);
     for (const { buffer, level } of parts) {
       const d = buffer.getChannelData(c);
       for (let i = 0; i < length; i++) o[i] += d[i] * level;
-    }
-    for (let i = 0; i < length; i++) peak = Math.max(peak, Math.abs(o[i]));
-  }
-  if (peak > 1) {
-    for (let c = 0; c < 2; c++) {
-      const o = out.getChannelData(c);
-      for (let i = 0; i < length; i++) o[i] /= peak;
     }
   }
   return out;

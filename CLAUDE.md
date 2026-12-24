@@ -45,7 +45,8 @@ The README has a table of the main files. In short:
 - A key with several clips keeps its place across chains. Space takes every key back to its first clip. Takes without `keepsTurn` were recorded under the old rule and must keep sounding the same.
 - A take names the clip of every press, so moving, swapping or clearing keys doesn't change it. How a key plays (volume, cut group, mode) still follows the key: `styleOf` in `audio.ts`. Events without `clip` are from older takes and play what the key holds now.
 - Perform is for playing: no Undo button there, and no moving a take's presses onto the beat. Both were removed on purpose. Ctrl Z still works.
-- The metronome clicks along with the song and with takes, on the beats `takeBeats` in `project.ts` gives. A take recorded with it on remembers where its bars fell (`click`). Recordings and WAV files never have the clicks.
+- In Chop the metronome clicks on the grid while something plays, and follows every change to the timing at once. With nothing playing it goes by itself, so a button that's on is always heard. It has one sound everywhere, a wooden tick made in `metronome.svelte.ts`.
+- In Perform the metronome clicks along with the song and with takes, on the beats `takeBeats` in `project.ts` gives. A take recorded with it on remembers where its bars fell (`click`). Recordings and WAV files never have the clicks.
 - When a take ends, loops stop and the rest rings out, for 10 seconds at most (`Deck.ringOut`). Playback and WAV export both use it.
 - Everything must fit a 1040 x 680 window.
 - Text in the app is plain and short, in sentence case, and says what to do when something goes wrong.
@@ -59,6 +60,7 @@ The README has a table of the main files. In short:
 - The Attack Shark X68 HE was considered and dropped: it can't light single keys live.
 - The Mchose Ace 68 Air-II was tried and dropped before any release: the owner didn't want the risk. Its live lights worked, but the keyboard stayed dark after them.
 - The page runs under the content security policy in `tauri.conf.json`. The stem splitter needs `wasm-unsafe-eval` and blob workers.
+- Stems must add up to the song they came from, at the same loudness. Their peaks can go over 1, which a WAV file can't hold, so the file is stored quieter and `gain` on the source makes up for it when it's loaded. Never even out a stem by itself. Until 0.14.1 they were; `stems/mend.ts` finds those when a project opens and puts them right.
 - Audio of removed songs and stems is deleted only when undo can't bring it back: when a project opens or closes (`app.tidy`).
 - Before the app closes, call `app.leave()`. It says which projects could not be saved.
 - `scrollIntoView` can drag the whole app sideways. Scroll the row itself.

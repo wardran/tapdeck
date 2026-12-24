@@ -13,7 +13,8 @@
   import { detectTempo, part, skipSilence } from '../lib/analysis';
   import { engine } from '../lib/audio';
   import { reveal, stepIn } from '../lib/cliplist';
-  import { DIVISORS, sectionAt, sections, snap as snapTo, step, type Section, type Timing } from '../lib/grid';
+  import { beats, DIVISORS, sectionAt, sections, snap as snapTo, step, type Section, type Timing } from '../lib/grid';
+  import { metronome } from '../lib/metronome.svelte';
   import { hex } from '../lib/palette';
   import { app } from '../lib/state.svelte';
   import type { Clip } from '../lib/types';
@@ -89,6 +90,25 @@
     mark = undefined;
   });
 
+  /** Goes up each time something starts to play, also from another place or at another speed. */
+  let starts = $state(0);
+  // The metronome clicks on the grid, so a wrong tempo or start can be heard. It follows every change to them at once.
+  $effect(() => {
+    if (!metronome.on || !p) return;
+    const t = { bpm: p.bpm, offset: p.offset, changes: p.changes.map((c) => ({ at: c.at, bpm: c.bpm })) };
+    void starts;
+    const on = playing;
+    untrack(() => {
+      const now = engine.previewing;
+      // A little past the end, so the pulse goes on when it stops.
+      if (on && now) metronome.follow(beats(t, now.from, now.to + 2).map((b) => ({ ...b, at: (b.at - now.from) / now.speed })), now.at);
+    });
+  });
+  // With nothing playing, it goes on by itself at the tempo of the playhead.
+  $effect(() => {
+    if (metronome.on && !playing) untrack(() => metronome.alone(() => here?.bpm ?? 120, true));
+  });
+
   function toggle() {
     if (playing) {
       cursor = engine.position ?? cursor;
@@ -104,6 +124,7 @@
     playing = true;
     const over = () => (playing = false);
     engine.playTracks(p.sources.map((s) => s.id), levels(), from, over, speed);
+    starts++;
   }
 
   function setSpeed(v: number) {
@@ -118,6 +139,7 @@
     playing = true;
     cursor = start;
     engine.play(source.id, start, end, () => { playing = false; cursor = start; }, speed, faded);
+    starts++;
   }
 
   function seek(t: number) {
@@ -318,6 +340,7 @@
 
   function openStems() {
     engine.stopPreview();
+    metronome.off();
     playing = false;
     stemming = true;
   }
@@ -346,6 +369,7 @@
     // Not while the key is held down: a track takes its clips along.
     else if ((e.code === 'Delete' || e.code === 'Backspace') && held && !e.repeat) removeTrack(source.id);
     else if (e.code === 'KeyA' && !e.repeat) adder.click();
+    else if (e.code === 'KeyT' && !e.repeat) metronome.toggle();
     else if (e.code === 'KeyM') app.toggleMute(source.id);
     else if (e.code === 'KeyS') app.toggleSolo(source.id);
     // With a clip selected they go through the clips instead, below.
@@ -360,7 +384,11 @@
     e.preventDefault();
   }
 
-  onMount(() => () => engine.stopPreview());
+  onMount(() => () => {
+    engine.stopPreview();
+    metronome.off();
+    metronome.alone();
+  });
 </script>
 
 <svelte:window onkeydown={keydown} />
@@ -415,6 +443,9 @@
       <div class="seg speed" role="group" aria-label="Speed">
         {#each [0.25, 0.5, 0.75, 1] as v (v)}<button aria-pressed={speed === v} title="Play at {v * 100}% speed. The pitch stays the same" onclick={() => setSpeed(v)}>{v * 100}%</button>{/each}
       </div>
+      <button class="btn metro" aria-pressed={metronome.on} aria-label="Metronome" title="Metronome, on the beats of your grid (T)" onclick={() => metronome.toggle()}>
+        <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M7.2 2.5h5.6l3.2 15H4z" /><path d="M5.2 12.5h9.6" /><path class="hand" style:rotate="{metronome.beat < 0 ? 0 : metronome.beat % 2 ? 24 : -24}deg" d="M10 13V4.5" /></svg><span>Metronome</span>
+      </button>
       {#if picked.length > 1}
         <button class="btn" onclick={() => hearClips(picked)}>Hear them</button>
         <button class="btn bad" onclick={() => app.deleteClips(app.selectedClips)}>Delete {plural(picked.length, 'clip')}</button>
@@ -521,6 +552,10 @@
   .transport { display: flex; align-items: center; gap: 8px; }
   .speed button { padding-inline: 7px; font-size: 14px; }
   .play { min-width: 84px; }
+  .metro { padding-inline: 7px; }
+  .metro svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .hand { transform-origin: 10px 13px; transition: rotate 120ms ease-out; }
+  @media (max-width: 1180px) { .metro span { display: none; } }
   .clock { width: 70px; font-size: 18px; font-weight: 700; }
   .lower { display: flex; gap: 14px; flex: 1; min-height: 246px; }
   .panel { background: var(--panel); border-radius: 14px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }

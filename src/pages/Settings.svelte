@@ -54,6 +54,7 @@
     [['C'], 'Cut at the playhead, in Chop. Works while the song plays'],
     [['←', '→', '↑', '↓'], 'Go through a list of clips and hear each one, in Chop and Map. Enter plays it again'],
     [['M'], 'Mute the chosen track, in Chop. S plays only that one. With no clip selected, ↑ and ↓ go to another track'],
+    [['T'], 'Metronome on or off, in Chop'],
     [['A'], 'Add audio, in Chop. Right-click a track for everything you can do with it'],
     [['[', ']'], 'Fewer or more grid lines, in Chop'],
     [['1', '2'], 'Cut or select, in Chop'],
