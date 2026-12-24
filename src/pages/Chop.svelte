@@ -1,9 +1,15 @@
+<script module lang="ts">
+  /** Songs that were already muted for their stems once. */
+  const eased = new Set<string>();
+</script>
+
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import NoProject from '../components/NoProject.svelte';
   import Stems from '../components/Stems.svelte';
   import Fades from '../components/Fades.svelte';
   import Swatches from '../components/Swatches.svelte';
+  import Tracks from '../components/Tracks.svelte';
   import Waveform from '../components/Waveform.svelte';
   import { detectTempo, part, skipSilence } from '../lib/analysis';
   import { engine } from '../lib/audio';
@@ -39,6 +45,23 @@
   let taps: number[] = [];
   let speed = $state(1);
   let stemming = $state(false);
+  /** Every audio at once, in lanes. */
+  const together = $derived(app.allTracks && (p?.sources.length ?? 0) > 1);
+  const length = $derived(together ? Math.max(...p!.sources.map((s) => s.duration)) : (source?.duration ?? 0));
+  const levels = () => p?.sources.map((s) => (app.hears(s.id) ? 1 : 0)) ?? [];
+  $effect(() => {
+    const now = levels();
+    if (together) engine.fade(now);
+  });
+  // Audio that comes or goes while playing joins in or drops out.
+  let was = '';
+  $effect(() => {
+    const now = p?.sources.map((s) => s.id).join() ?? '';
+    untrack(() => {
+      if (was && now !== was && playing && together) seek(engine.position ?? cursor);
+      was = now;
+    });
+  });
 
   /** The timing point in charge at the playhead. The timing tools work on it. */
   const here = $derived(p ? sectionAt(p, cursor) : undefined);
@@ -70,10 +93,16 @@
       engine.stopPreview();
       playing = false;
     } else if (source) {
-      if (cursor >= source.duration - 0.05) cursor = 0;
-      playing = true;
-      engine.play(source.id, cursor, undefined, () => (playing = false), speed);
+      start(cursor >= length - 0.05 ? 0 : cursor);
     }
+  }
+  function start(from: number) {
+    if (!source || !p) return;
+    cursor = from;
+    playing = true;
+    const over = () => (playing = false);
+    if (together) engine.playTracks(p.sources.map((s) => s.id), levels(), from, over, speed);
+    else engine.play(source.id, from, undefined, over, speed);
   }
 
   function setSpeed(v: number) {
@@ -91,8 +120,8 @@
   }
 
   function seek(t: number) {
-    cursor = clamp(t, 0, source?.duration ?? 0);
-    if (playing && source) engine.play(source.id, cursor, undefined, () => (playing = false), speed);
+    cursor = clamp(t, 0, length);
+    if (playing) start(cursor);
   }
 
   /** The playhead was moved by hand, so the arrow keys are for it again. */
@@ -212,9 +241,42 @@
     engine.stopPreview();
     playing = false;
     if (id !== source?.id) cursor = 0;
+    app.allTracks = false;
     sourceId = id;
     range = undefined;
     stemming = false;
+  }
+
+  function showAll() {
+    engine.stopPreview();
+    playing = false;
+    stemming = false;
+    app.allTracks = true;
+  }
+  $effect(() => {
+    if (together && p?.sources.length) untrack(ease);
+  });
+  function ease() {
+    // A song and its stems are the same sound twice, which is loud and hides what muting does.
+    for (const s of p?.sources ?? []) {
+      const stems = p!.sources.filter((o) => o !== s && o.duration === s.duration && o.name.endsWith(`, ${s.name.slice(0, 44)}`));
+      if (stems.length < 2 || eased.has(s.id)) continue;
+      eased.add(s.id);
+      if (!app.muted.includes(s.id)) app.toggleMute(s.id);
+      app.toast(`${s.name} starts muted, because its stems play the same sound.`);
+    }
+  }
+  /** Goes to another lane. What was selected stays behind, so nothing out of view gets deleted. */
+  function toLane(id: string) {
+    if (id === source?.id) return;
+    app.selectedClips = [];
+    listed = undefined;
+    range = undefined;
+    sourceId = id;
+  }
+  function lane(by: number) {
+    const i = p!.sources.findIndex((s) => s.id === source?.id);
+    toLane(p!.sources[clamp(i + by, 0, p!.sources.length - 1)].id);
   }
 
   function openStems() {
@@ -244,6 +306,10 @@
     else if (e.code === 'BracketLeft') finer(-1);
     else if (e.code === 'BracketRight') finer(1);
     else if ((e.code === 'Delete' || e.code === 'Backspace') && picked.length) app.deleteClips(app.selectedClips);
+    else if (together && e.code === 'KeyM') app.toggleMute(source.id);
+    else if (together && e.code === 'KeyS') app.toggleSolo(source.id);
+    // With a clip selected they go through the clips instead, below.
+    else if (together && !browsing && !app.selectedClips.length && !(e.target instanceof HTMLInputElement) && (e.code === 'ArrowUp' || e.code === 'ArrowDown')) lane(e.code === 'ArrowUp' ? -1 : 1);
     else if (e.code === 'KeyJ' && joinable) app.joinClips(app.selectedClips);
     else if (!e.shiftKey && !(e.target instanceof HTMLInputElement) && (browsing || !/^Arrow(Left|Right)$/.test(e.code)) && browse(e.code)) { /* went to another clip */ }
     else if ((e.code === 'ArrowLeft' || e.code === 'ArrowRight') && p) {
@@ -270,17 +336,18 @@
     <div class="bar">
       <div class="row grow">
         <div class="files scroll">
+          {#if p.sources.length > 1}<button class="btn small" title="See and hear every audio at once" aria-pressed={together} onclick={showAll}>All tracks</button>{/if}
           {#each p.sources as s (s.id)}
-            <button class="btn small" {@attach (el) => { if (s.id === source?.id) el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }} aria-pressed={s.id === source?.id} onclick={() => show(s.id)}>
+            <button class="btn small" {@attach (el) => { if (!together && s.id === source?.id) el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }} aria-pressed={!together && s.id === source?.id} onclick={() => show(s.id)}>
               <span class="cut" style="max-width: 180px">{s.name}</span>
             </button>
           {/each}
         </div>
-        {#if source && p.sources.length > 1}
+        {#if source && !together && p.sources.length > 1}
           <button class="btn flat small bad tight" aria-label="Remove {source.name}" title="Remove this file and its clips" onclick={() => app.removeSource(source.id)}>×</button>
         {/if}
         <button class="btn flat small tight" onclick={() => adder.click()}>Add audio</button>
-        {#if source && !stemming}
+        {#if source && !stemming && !together}
           <button class="btn flat small num tight" title="Take the song apart into vocals, drums, bass and the rest" onclick={openStems}>{app.splitting?.source === source.id ? `Splitting ${Math.round(app.splitting.done * 100)}%` : 'Split into stems'}</button>
         {/if}
         <input bind:this={adder} type="file" multiple hidden accept="audio/*,.mp3,.wav,.flac,.ogg,.m4a,.aac" onchange={() => { void add(adder.files); adder.value = ''; }} />
@@ -298,7 +365,12 @@
     {#if source && stemming}
       {#key source.id}<Stems {source} onclose={() => (stemming = false)} onmade={show} />{/key}
     {:else}
-    {#if source}
+    {#if source && together}
+      <Tracks
+        sources={p.sources} clips={p.clips} active={source.id} timing={p} {divisor} {tool} {mark}
+        {playing} bind:cursor bind:range snapTo={near} onpick={toLane} onseek={goTo} onhear={(c) => hearClips([c])} oncut={cutAt} onuncut={uncut}
+      />
+    {:else if source}
       <Waveform
         source={source.id} duration={source.duration} {clips} timing={p} {divisor} {tool} {mark}
         {playing} bind:cursor bind:range snapTo={near} onseek={goTo} onhear={(c) => hearClips([c])} oncut={cutAt} onuncut={uncut}
@@ -330,7 +402,7 @@
       <label class="row"><input type="checkbox" bind:checked={snap} /> Snap</label>
     </div>
 
-    <div class="lower">
+    {#if !together || app.tools}<div class="lower">
       <section class="panel timing">
         <div class="row"><h2 class="grow">Timing</h2><button class="btn small" title="Starts a new tempo at the playhead" onclick={addPoint}>Add timing point</button></div>
         <ul class="points scroll">
@@ -357,7 +429,7 @@
 
       <section class="panel clips">
         <div class="row">
-          <h2 class="grow">{clips.length ? plural(clips.length, 'clip') : 'No clips yet'}</h2>
+          <h2 class="grow cut">{clips.length ? plural(clips.length, 'clip') : 'No clips yet'}{together ? ` in ${source?.name}` : ''}</h2>
           {#if unplaced.length}
             <button class="btn main" onclick={() => { app.fill(unplaced.map((c) => c.id)); app.chain = 0; app.page = 'map'; }}>Put {plural(unplaced.length, 'clip')} on keys</button>
           {:else if clips.length}
@@ -405,7 +477,7 @@
           <p class="quiet">The fades go on all of them.</p>
         </section>
       {/if}
-    </div>
+    </div>{/if}
     {/if}
   </div>
 {/if}

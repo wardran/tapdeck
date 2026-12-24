@@ -53,6 +53,7 @@
     [['Enter'], 'Start or stop recording, in Perform'],
     [['C'], 'Cut at the playhead, in Chop. Works while the song plays'],
     [['←', '→', '↑', '↓'], 'Go through a list of clips and hear each one, in Chop and Map. Enter plays it again'],
+    [['M'], 'Mute the chosen track, in All tracks in Chop. S plays only that one. With no clip selected, ↑ and ↓ go to another track'],
     [['[', ']'], 'Fewer or more grid lines, in Chop'],
     [['1', '2'], 'Cut or select, in Chop'],
     [['Ctrl', 'A'], 'Select every clip, in Chop. J joins them, Delete removes them'],

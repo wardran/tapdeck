@@ -66,6 +66,26 @@ class App {
   /** Changes when decoded audio changes, so views can redraw. */
   audioVersion = $state(0);
 
+  /** Chop shows every audio at once. */
+  allTracks = $state(false);
+  /** The timing and clips are open under the lanes. */
+  tools = $state(true);
+  /** Audio silenced or singled out there. It's only for listening, so it isn't saved. */
+  muted = $state<string[]>([]);
+  solo = $state<string[]>([]);
+
+  /** Whether an audio can be heard in All tracks. */
+  hears(source: string) {
+    const solo = this.solo.filter((id) => this.project?.sources.some((s) => s.id === id));
+    return solo.length ? solo.includes(source) : !this.muted.includes(source);
+  }
+  toggleMute(source: string) {
+    this.muted = this.muted.includes(source) ? this.muted.filter((id) => id !== source) : [...this.muted, source];
+  }
+  toggleSolo(source: string) {
+    this.solo = this.solo.includes(source) ? this.solo.filter((id) => id !== source) : [...this.solo, source];
+  }
+
   /** Set by a page that wants first say on key presses. Returns true if it used the press. */
   keyTap: ((code: string, shift: boolean) => boolean) | undefined;
 

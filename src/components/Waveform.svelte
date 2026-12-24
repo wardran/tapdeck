@@ -2,11 +2,13 @@
   import { onMount, untrack } from 'svelte';
   import type { Peaks } from '../lib/analysis';
   import { engine } from '../lib/audio';
-  import { DIVISORS, lineColor, placeName, sectionAt, sections, type Timing } from '../lib/grid';
+  import { lineColor, placeName, sectionAt, sections, type Timing } from '../lib/grid';
+  import { fit, paintGrid, paintWave } from '../lib/paint';
   import { hex } from '../lib/palette';
   import { app } from '../lib/state.svelte';
   import type { Clip } from '../lib/types';
   import { clamp, fadesOf } from '../lib/util';
+  import { View } from '../lib/view.svelte';
 
   interface Props {
     source: string;
@@ -27,25 +29,27 @@
     onhear: (clip: Clip) => void;
     oncut: (t: number) => void;
     onuncut: (t: number) => void;
+    /** One lane of several: they share a view, and the page around them has the ruler and the playhead. */
+    lane?: { view: View; color: string; scrolls: () => boolean };
   }
   let {
     source, duration, clips, timing, divisor, tool, mark, playing,
-    cursor = $bindable(), range = $bindable(), snapTo, onseek, onhear, oncut, onuncut,
+    cursor = $bindable(), range = $bindable(), snapTo, onseek, onhear, oncut, onuncut, lane,
   }: Props = $props();
 
   let canvas: HTMLCanvasElement;
-  let overview: HTMLCanvasElement;
+  let overview = $state<HTMLCanvasElement>();
   let peaks = $state.raw<Peaks>();
-  let start = $state(0);
-  let span = $state(1);
+  const own = new View(() => duration);
+  const view = $derived(lane?.view ?? own);
+  const start = $derived(view.start);
+  const span = $derived(view.span);
   let hover = $state('default');
   /** Where a click would cut. */
   let ghost = $state<number>();
   /** The stretch being dragged over, before snapping. */
   let box = $state<{ a: number; b: number }>();
   let dirty = true;
-  /** The mouse button is down, so the view has to stay where it is. */
-  let held = false;
   /** Where the mouse is over the wave. The wave can move while the mouse doesn't. */
   let mouse: PointerEvent | undefined;
 
@@ -58,77 +62,23 @@
     shown = key;
     untrack(() => {
       // Four bars fill the screen, close enough to see the lines between beats.
-      span = Math.min(duration, (16 * 60) / timing.bpm);
-      start = 0;
+      if (!lane) own.show(0, (16 * 60) / timing.bpm);
       peaks = undefined;
       void app.peaksOf(id).then((p) => { if (id === source) peaks = p; });
     });
   });
   $effect(() => {
-    void [peaks, start, span, cursor, range?.start, range?.end, box?.a, box?.b, divisor, mark, ghost, tool, app.selectedClips.join(), app.settings.keyset, app.settings.room];
+    void [peaks, start, span, lane ? 0 : cursor, lane?.color, range?.start, range?.end, box?.a, box?.b, divisor, mark, ghost, tool, app.selectedClips.join(), app.settings.keyset, app.settings.room];
     for (const c of clips) void [c.start, c.end, c.color, c.name, c.fadeIn, c.fadeOut];
     void [timing.bpm, timing.offset];
     for (const c of timing.changes) void [c.at, c.bpm];
     dirty = true;
   });
 
-  function view(s: number, w: number) {
-    span = clamp(w, Math.min(0.25, duration), duration);
-    start = clamp(s, 0, duration - span);
-  }
-
-  function fit(c: HTMLCanvasElement) {
-    const dpr = devicePixelRatio || 1;
-    const w = Math.round(c.clientWidth * dpr);
-    const h = Math.round(c.clientHeight * dpr);
-    if (c.width !== w || c.height !== h) {
-      c.width = w;
-      c.height = h;
-      dirty = true;
-    }
-    const g = c.getContext('2d')!;
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    return { g, w: c.clientWidth, h: c.clientHeight };
-  }
-
-  function wave(g: CanvasRenderingContext2D, w: number, mid: number, amp: number, from: number, len: number) {
-    const buffer = engine.buffers.get(source);
-    if (!peaks || !buffer) return;
-    // Columns are whole screen pixels wide, which draws fastest.
-    const dpr = devicePixelRatio || 1;
-    const wide = Math.max(1, Math.round(dpr)) / dpr;
-    const perPx = (len * buffer.sampleRate * wide) / w;
-    const data = perPx < peaks.block ? buffer.getChannelData(0) : undefined;
-    // Each one keeps its own bit of sound while the wave glides by. Otherwise the shape would flicker.
-    const first = Math.floor((from * buffer.sampleRate) / perPx + 1e-6);
-    const shift = first - (from * buffer.sampleRate) / perPx;
-    g.beginPath();
-    for (let i = 0; (i + shift) * wide < w; i++) {
-      const x = (i + shift) * wide;
-      const a = (first + i) * perPx;
-      let lo = 0;
-      let hi = 0;
-      if (data) {
-        const end = Math.min(data.length, Math.ceil(a + perPx) + 1);
-        for (let i = Math.floor(a); i < end; i++) {
-          if (data[i] < lo) lo = data[i];
-          if (data[i] > hi) hi = data[i];
-        }
-      } else {
-        const end = Math.min(peaks.max.length, Math.ceil((a + perPx) / peaks.block));
-        for (let i = Math.floor(a / peaks.block); i < end; i++) {
-          if (peaks.min[i] < lo) lo = peaks.min[i];
-          if (peaks.max[i] > hi) hi = peaks.max[i];
-        }
-      }
-      g.rect(x, mid - hi * amp - 0.5, wide, (hi - lo) * amp + 1);
-    }
-    g.fill();
-  }
-
-  const TOP = 24;
+  /** The height of the ruler. */
+  const TOP = $derived(lane ? 0 : 24);
   /** How far down the fade handles sit. */
-  const GRIP = TOP + 13;
+  const GRIP = $derived(TOP + 13);
 
   /** The two fade handles of a clip, kept off its edges so those can still be dragged. */
   function handles(c: Clip, X: (t: number) => number) {
@@ -142,6 +92,7 @@
   }
 
   function paint() {
+    const buffer = engine.buffers.get(source);
     const { g, w, h } = fit(canvas);
     const css = getComputedStyle(canvas);
     const ink = css.getPropertyValue('--ink');
@@ -152,8 +103,16 @@
     const left = Math.round(start / pixel) * pixel;
     const X = (t: number) => ((t - left) / span) * w;
     g.clearRect(0, 0, w, h);
-    g.font = "600 12px 'National Park Variable'";
-    g.textBaseline = 'middle';
+
+    // A lane shows how long its sound is, cut or not.
+    if (lane) {
+      g.fillStyle = lane.color;
+      g.globalAlpha = 0.3;
+      g.beginPath();
+      g.roundRect(X(0), TOP, X(duration) - X(0), h - TOP, 6);
+      g.fill();
+      g.globalAlpha = 1;
+    }
 
     // Clips sit behind the wave as blocks of their own colour.
     for (const c of clips) {
@@ -195,46 +154,11 @@
 
     g.fillStyle = ink;
     g.globalAlpha = 0.6;
-    wave(g, w, TOP + (h - TOP) / 2, (h - TOP) / 2 - 14, left, span);
+    if (buffer && peaks) paintWave(g, buffer, peaks, w, TOP + (h - TOP) / 2, (h - TOP) / 2 - (lane ? 5 : 14), left, span);
     g.globalAlpha = 1;
 
-    // The grid. Finer lines are shorter in the ruler and only drawn when there is room.
+    paintGrid(g, { timing, divisor, start, span, end: duration, w, h, top: TOP, ruler: !lane, ink, X });
     const all = sections(timing);
-    for (const s of all) {
-      const from = Math.max(start, s.change < 0 ? 0 : s.at);
-      const to = Math.min(start + span, s.end - 0.002);
-      if (from > to) continue;
-      const px = (s.beat / span) * w;
-      const parts = [divisor, ...DIVISORS.map((d) => d.n).filter((n) => divisor % n === 0).reverse()].find((n) => px / n >= 7);
-      if (parts) {
-        const size = s.beat / parts;
-        for (let k = Math.ceil((from - s.at) / size - 1e-6); s.at + k * size <= to; k++) {
-          const x = X(s.at + k * size);
-          const color = lineColor(k, parts);
-          const bar = k % (parts * 4) === 0;
-          const early = k < 0 ? 0.45 : 1;
-          g.fillStyle = color || ink;
-          g.globalAlpha = (color ? 0.62 : bar ? 0.9 : 0.55) * early;
-          const wide = bar ? 2 : 1;
-          g.fillRect(x - wide / 2, TOP, wide, h - TOP);
-          g.globalAlpha = early;
-          const tall = bar ? 0 : color ? 5 : 9;
-          if (tall) g.fillRect(x - 1, TOP - tall, 2, tall);
-        }
-        g.globalAlpha = 1;
-      }
-      const every = px * 4 > 34 ? 4 : px * 16 > 34 ? 16 : px * 64 > 34 ? 64 : 256;
-      g.fillStyle = ink;
-      for (let n = Math.max(0, Math.ceil((from - s.at) / (s.beat * every) - 1e-6)) * every; s.at + n * s.beat <= to; n += every) {
-        const x = X(s.at + n * s.beat);
-        if (!parts) {
-          g.globalAlpha = 0.4;
-          g.fillRect(x, TOP, 1, h - TOP);
-          g.globalAlpha = 1;
-        }
-        g.fillText(String((s.first + n) / 4 + 1), x + 4, TOP / 2 - 1);
-      }
-    }
     // Timing points carry their tempo.
     if (all.length > 1) {
       for (const s of all) {
@@ -244,6 +168,7 @@
         if (x < -wide || x > w) continue;
         g.fillStyle = accent;
         g.fillRect(x - 1.5, TOP - 6, 3, h - TOP + 6);
+        if (lane) continue;
         g.beginPath();
         g.roundRect(x, TOP + 3, wide, 17, [0, 5, 5, 0]);
         g.fill();
@@ -268,7 +193,7 @@
     }
 
     const x = X(cursor);
-    if (x >= -2 && x <= w + 2) {
+    if (!lane && x >= -2 && x <= w + 2) {
       g.fillStyle = css.getPropertyValue('--danger');
       g.fillRect(x - 1, 6, 2, h);
       g.beginPath();
@@ -320,11 +245,12 @@
       g.fillRect(X(range.end) - 1, TOP, 2.5, h - TOP);
     }
 
+    if (!overview) return;
     const o = fit(overview);
     o.g.clearRect(0, 0, o.w, o.h);
     o.g.fillStyle = ink;
     o.g.globalAlpha = 0.5;
-    wave(o.g, o.w, o.h / 2, o.h / 2 - 3, 0, duration);
+    if (buffer && peaks) paintWave(o.g, buffer, peaks, o.w, o.h / 2, o.h / 2 - 3, 0, duration);
     const vx = (start / duration) * o.w;
     const vw = Math.max(6, (span / duration) * o.w);
     o.g.globalAlpha = 0.16;
@@ -382,7 +308,7 @@
   function look(e: PointerEvent) {
     mouse = e;
     const t = at(e);
-    const ruler = e.clientY - canvas.getBoundingClientRect().top <= TOP;
+    const ruler = !lane && e.clientY - canvas.getBoundingClientRect().top <= TOP;
     const fade = grip(e);
     const edge = !ruler && !fade && edges(t);
     hover = ruler || fade ? 'pointer' : edge ? 'ew-resize' : tool === 'cut' ? 'crosshair' : 'text';
@@ -392,10 +318,10 @@
   function pointerdown(e: PointerEvent) {
     if (e.button !== 0) return;
     canvas.setPointerCapture(e.pointerId);
-    held = true;
+    view.held = true;
     const t0 = at(e);
     const x0 = e.clientX;
-    const ruler = e.clientY - canvas.getBoundingClientRect().top <= TOP;
+    const ruler = !lane && e.clientY - canvas.getBoundingClientRect().top <= TOP;
     const fade = grip(e);
     const edge = ruler || fade ? undefined : edges(t0);
     const names = edge?.starts.map((c) => [c.id, c.start] as const) ?? [];
@@ -466,70 +392,41 @@
   }
 
   function wheel(e: WheelEvent) {
+    // With more lanes than fit, the wheel goes through them, and Ctrl makes it zoom.
+    if (!e.ctrlKey && !e.metaKey && !e.deltaX && lane?.scrolls()) return;
     e.preventDefault();
     if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
       const t = at(e);
-      const next = clamp(span * Math.exp(clamp(e.deltaY, -120, 120) * 0.0035), 0.25, duration);
-      view(t - ((t - start) / span) * next, next);
+      const next = clamp(span * Math.exp(clamp(e.deltaY, -120, 120) * 0.0035), 0.25, view.length());
+      view.show(t - ((t - start) / span) * next, next);
     } else {
-      view(start + (e.deltaX / canvas.clientWidth) * span, span);
+      view.show(start + (e.deltaX / canvas.clientWidth) * span, span);
     }
   }
 
   function pan(e: PointerEvent) {
     if (!(e.buttons & 1)) return;
     if (e.type === 'pointerdown') {
-      overview.setPointerCapture(e.pointerId);
-      held = true;
+      overview!.setPointerCapture(e.pointerId);
+      view.held = true;
     }
-    const r = overview.getBoundingClientRect();
-    view(((e.clientX - r.left) / r.width) * duration - span / 2, span);
-  }
-
-  /** Where the playhead really was in the last frame, and whether it was moving. */
-  let heard = 0;
-  let rolling = false;
-
-  /** The audio clock goes in small steps. This evens them out, so the wave glides. */
-  function even(pos: number, guess: number) {
-    const moved = pos > heard;
-    heard = pos;
-    const off = pos - guess;
-    if (rolling && Math.abs(off) < 0.05) return guess + off * 0.1;
-    // Just started, or gone to another place.
-    rolling = moved;
-    return pos;
-  }
-
-  /** Plays on from the last frame, `dt` seconds ago. The playhead runs to the middle, and from there the wave moves instead. */
-  function follow(dt: number) {
-    const pos = playing ? engine.position : undefined;
-    const { speed, to } = engine.previewing ?? { speed: 1, to: duration };
-    if (pos === undefined) {
-      rolling = false;
-      return;
-    }
-    const past = Math.max(0, cursor - start - span / 2);
-    cursor = Math.min(even(pos, cursor + dt * speed), duration);
-    if (held) return;
-    if (cursor < start || cursor > start + span) view(cursor - span * 0.08, span);
-    // Nothing to follow when all that is left to play is in view. If it's past the middle, it eases back there.
-    else if (to > start + span) view(Math.max(start, cursor - span / 2 - past * Math.exp(-dt / 0.12)), span);
+    const r = overview!.getBoundingClientRect();
+    view.show(((e.clientX - r.left) / r.width) * duration - span / 2, span);
   }
 
   onMount(() => {
     let raf = 0;
     let last = performance.now();
-    let was = cursor;
     let drawn = start;
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
-      follow(clamp((now - last) / 1000, 0, 0.1));
+      const dt = clamp((now - last) / 1000, 0, 0.1);
       last = now;
-      // The arrow keys and timing points can take it out of view as well.
-      if (!playing && !held && cursor !== was && (cursor < start || cursor > start + span)) view(cursor - span / 2, span);
-      if (!held) was = cursor;
-      if (start !== drawn && mouse && !held) look(mouse);
+      if (!lane) {
+        const to = view.tick(cursor, playing, dt);
+        if (to !== cursor) cursor = to;
+      }
+      if (start !== drawn && mouse && !view.held) look(mouse);
       drawn = start;
       if (!dirty) return;
       dirty = false;
@@ -547,27 +444,36 @@
   });
 </script>
 
-<div class="wave">
+{#snippet big()}
   <canvas
-    bind:this={canvas} class="big" style:cursor={hover} aria-label="Waveform. Click to cut, drag to select, right-click a cut to remove it, scroll to zoom."
+    bind:this={canvas} class="big" class:lane={!!lane} style:cursor={hover} aria-label="Waveform. Click to cut, drag to select, right-click a cut to remove it, scroll to zoom."
     onpointerdown={pointerdown}
     onpointermove={look}
     onpointerleave={() => { ghost = undefined; mouse = undefined; }}
-    onlostpointercapture={() => (held = false)}
+    onlostpointercapture={() => (view.held = false)}
     oncontextmenu={contextmenu}
     ondblclick={(e) => { if (tool === 'cut') return; const t = at(e); const c = clips.find((c) => t >= c.start && t < c.end); if (c) onhear(c); }}
   ></canvas>
-  <div class="row under">
-    <canvas bind:this={overview} class="small" onpointerdown={pan} onpointermove={pan} onlostpointercapture={() => (held = false)} aria-hidden="true"></canvas>
-    <button class="btn small" onclick={() => view(start + span / 4, span / 2)} aria-label="Zoom in">+</button>
-    <button class="btn small" onclick={() => view(start - span / 2, span * 2)} aria-label="Zoom out">−</button>
-    <button class="btn small" onclick={() => view(0, duration)}>Show all</button>
+{/snippet}
+
+{#if lane}
+  {@render big()}
+{:else}
+  <div class="wave">
+    {@render big()}
+    <div class="row under">
+      <canvas bind:this={overview} class="small" onpointerdown={pan} onpointermove={pan} onlostpointercapture={() => (view.held = false)} aria-hidden="true"></canvas>
+      <button class="btn small" onclick={() => view.show(start + span / 4, span / 2)} aria-label="Zoom in">+</button>
+      <button class="btn small" onclick={() => view.show(start - span / 2, span * 2)} aria-label="Zoom out">−</button>
+      <button class="btn small" onclick={() => view.show(0, duration)}>Show all</button>
+    </div>
   </div>
-</div>
+{/if}
 
 <style>
   .wave { background: var(--raised); border-radius: 14px; padding: 6px 14px 12px; flex: 1.2; min-height: 170px; display: flex; flex-direction: column; gap: 8px; }
   canvas { display: block; width: 100%; touch-action: none; }
   .big { flex: 1; min-height: 0; }
+  .big.lane { position: absolute; inset: 0; height: 100%; }
   .under .small:is(canvas) { height: 34px; flex: 1; min-width: 0; border-radius: 6px; background: color-mix(in srgb, var(--ink) 6%, transparent); }
 </style>

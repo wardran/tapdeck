@@ -300,9 +300,36 @@ class Engine {
     };
   }
 
+  /** Plays whole sources at once, each with its own level. Shorter ones just end sooner. */
+  playTracks(sources: string[], levels: number[], from: number, onended?: () => void, speed = 1) {
+    this.stopPreview();
+    this.wake();
+    const at = this.ctx.currentTime + 0.03;
+    const to = Math.max(0, ...sources.map((id) => this.buffers.get(id)?.duration ?? 0));
+    const over = () => {
+      if (this.preview !== mine) return;
+      this.preview = undefined;
+      onended?.();
+    };
+    this.faders = levels.map((v) => {
+      const g = this.ctx.createGain();
+      g.gain.value = v;
+      g.connect(this.master);
+      return g;
+    });
+    const stops = sources.map((id, i) => {
+      const buffer = this.buffers.get(id);
+      if (!buffer || from >= buffer.duration) return;
+      const last = () => { if (buffer.duration === to) over(); };
+      return speed === 1 ? this.playPlain(this.faders[i], buffer, from, buffer.duration, at, last) : this.playSlow(this.faders[i], buffer, from, buffer.duration, at, speed, last);
+    });
+    const mine = { from, to, at, speed, stop: () => stops.forEach((stop) => stop?.()) };
+    this.preview = mine;
+  }
+
   /** Changes the levels while they play. */
   fade(levels: number[]) {
-    this.faders.forEach((g, i) => g.gain.setTargetAtTime(levels[i], this.ctx.currentTime, 0.015));
+    this.faders.forEach((g, i) => g.gain.setTargetAtTime(levels[i] ?? 0, this.ctx.currentTime, 0.015));
   }
 
   private playPlain(out: AudioNode, buffer: AudioBuffer, from: number, to: number, at: number, over: () => void) {
