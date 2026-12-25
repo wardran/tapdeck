@@ -3,7 +3,6 @@
   import { drag } from '../lib/drag.svelte';
   import { BOARD_H, BOARD_W, CHAINS, KEYS, chainOf } from '../lib/keys';
   import type { LightBoard } from '../lib/lights';
-  import { keylights } from '../lib/keylights.svelte';
   import { player } from '../lib/player.svelte';
   import { app } from '../lib/state.svelte';
   import type { Pad } from '../lib/types';
@@ -51,8 +50,7 @@
     KEYS.forEach((k, i) => {
       fixed[i] = cells?.[k.code] ?? -1;
     });
-    void [app.settings.glow, app.settings.room, app.page, app.chain, app.project?.numberRow, player.recording, player.stopping];
-    void [keylights.active, app.settings.keyBrightness, app.settings.keyBase];
+    void [app.settings.glow, app.settings.room];
     dirty = true;
   });
 
@@ -69,7 +67,6 @@
       dirty = false;
       const now = performance.now() / 1000;
       const frame = (board ?? still).render(now, app.settings.soft && !cells, cells && fixed);
-      keylights.push(frame, chainKeys && !cells);
       g.clearRect(0, 0, glow.width, glow.height);
       g.globalCompositeOperation = 'lighter';
       for (let i = 0; i < KEYS.length; i++) {
@@ -105,10 +102,7 @@
       }
     };
     draw();
-    return () => {
-      cancelAnimationFrame(raf);
-      keylights.rest();
-    };
+    return () => cancelAnimationFrame(raf);
   });
 </script>
 

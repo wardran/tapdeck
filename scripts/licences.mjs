@@ -17,10 +17,6 @@ const PARTS = [
   ['SCNet, which splits songs into stems', 'https://github.com/starrytong/SCNet', ['scnet']],
   ['Music-Source-Separation-Training, where the weights of SCNet come from', 'https://github.com/ZFTurbo/Music-Source-Separation-Training', ['music-source-separation-training']],
   ['@audio/neural-separate, which converted SCNet', 'https://github.com/audiojs/neural', ['audio-neural-separate']],
-  ['redragon-ks82b-rgb, notes on Redragon lights', 'https://github.com/Saka-CS/redragon-ks82b-rgb', ['redragon-ks82b-rgb']],
-  ['fizz-rgb-windows, notes on Redragon lights', 'https://github.com/armup31/fizz-rgb-windows', ['fizz-rgb-windows']],
-  ['fizz-lighting, notes on Redragon lights', 'https://github.com/irm-synth/fizz-lighting', ['fizz-lighting']],
-  ['redragon-k617, notes on Redragon lights', 'https://github.com/yourpwnguy/redragon-k617', ['redragon-k617']],
   ['Microsoft WebView2 loader', 'https://developer.microsoft.com/microsoft-edge/webview2', ['webview2']],
   ['The Rust standard library', 'https://github.com/rust-lang/rust', ['rust']],
 ];

@@ -12,7 +12,7 @@ import { baseName, breathe, plural, uid } from './util';
 
 const SETTINGS_KEY = 'tapdeck.settings';
 const defaults: Settings = {
-  keyset: 'harbour', room: 'auto', volume: 0.9, legends: 'letters', glow: 0.8, divisor: 4, keylights: false, keyRoute: 'auto', keyBrightness: 1, keyBase: 0.22, updates: true,
+  keyset: 'harbour', room: 'auto', volume: 0.9, legends: 'letters', glow: 0.8, divisor: 4, updates: true,
   soft: typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches,
 };
 

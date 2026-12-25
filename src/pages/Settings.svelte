@@ -1,13 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Licences from '../components/Licences.svelte';
-  import type { KeyRoute } from '../lib/types';
   import { engine } from '../lib/audio';
   import { KEYSETS } from '../lib/palette';
-  import { keylights } from '../lib/keylights.svelte';
   import { app } from '../lib/state.svelte';
   import { updater } from '../lib/updater.svelte';
-  import { desktop, store } from '../lib/storage';
+  import { store } from '../lib/storage';
 
   const s = $derived(app.settings);
   let where = $state('');
@@ -29,22 +27,6 @@
     if (updater.phase === 'checking') return ' Looking for a newer one.';
     if (updater.phase === 'loading') return ` Downloading ${updater.version}, ${Math.round(updater.done * 100)}%.`;
     return '';
-  });
-  const routes: { id: KeyRoute; name: string; help: string }[] = [
-    { id: 'auto', name: 'Find it for me', help: 'Tries each way below in turn.' },
-    { id: 'redragon', name: 'Redragon K617, K631 Pro or KS82-B', help: 'Straight over USB. Close the Redragon software first.' },
-    { id: 'wooting', name: 'Wooting', help: 'Straight over USB. Nothing else needs to be open.' },
-    { id: 'keychron', name: 'Keychron or Lemokey with QMK', help: "Straight over USB, so use the cable. These can't dim single keys, so resting keys are white." },
-    { id: 'vial', name: 'Any keyboard with Vial', help: 'Straight over USB, so use the cable. It needs a light under each key.' },
-    { id: 'standard', name: 'Windows Dynamic Lighting keyboards', help: 'Straight over USB, for any brand that follows the open standard. If the lights fight, turn off Dynamic Lighting in Windows.' },
-    { id: 'razer', name: 'Razer', help: 'Needs Razer Synapse open, with Chroma Connect on.' },
-    { id: 'steelseries', name: 'SteelSeries', help: 'Needs SteelSeries GG open.' },
-    { id: 'openrgb', name: 'OpenRGB', help: 'For Logitech, Corsair, HyperX, ASUS and many more. Needs OpenRGB open, with its server started on the SDK Server tab.' },
-  ];
-  const light = $derived.by(() => {
-    const l = keylights.status;
-    if (l.phase === 'on') return `Lighting up your ${l.device}.${l.rate ? ` ${l.rate} updates a second.` : ''}`;
-    return l.message || 'Looking for your keyboard';
   });
   const keys: [string[], string][] = [
     [['F1', 'to', 'F6'], 'Switch page. On a small keyboard, Ctrl and 1 to 6'],
@@ -103,32 +85,6 @@
     </section>
 
     <section>
-      <h2>Your keyboard's lights</h2>
-      {#if desktop}
-        <label class="check"><input type="checkbox" checked={s.keylights} onchange={(e) => { set('keylights', e.currentTarget.checked); void keylights.apply(); }} />
-          <span>Light up my real keyboard<br /><span class="quiet">For keyboards with a light under each key.</span></span>
-        </label>
-        {#if s.keylights}
-          <label>My keyboard
-            <select class="field" value={s.keyRoute} onchange={(e) => { set('keyRoute', e.currentTarget.value as KeyRoute); void keylights.apply(); }}>
-              {#each routes as k (k.id)}<option value={k.id}>{k.name}</option>{/each}
-            </select>
-          </label>
-          <p class="quiet">{routes.find((k) => k.id === s.keyRoute)?.help}</p>
-          <p class="state" class:on={keylights.status.phase === 'on'} aria-live="polite">{light}</p>
-          <label>Brightness of effects
-            <input type="range" min="0.2" max="1" step="0.01" value={s.keyBrightness} oninput={(e) => { set('keyBrightness', e.currentTarget.valueAsNumber); keylights.rest(); }} />
-          </label>
-          <label>Light under resting keys
-            <input type="range" min="0" max="0.6" step="0.01" value={s.keyBase} oninput={(e) => { set('keyBase', e.currentTarget.valueAsNumber); keylights.rest(); }} />
-          </label>
-        {:else if keylights.status.phase === 'failed'}
-          <p class="state">{light}</p>
-        {/if}
-      {:else}
-        <p class="quiet">The desktop app can copy the lights to an RGB keyboard. A browser can't.</p>
-      {/if}
-
       <h2>Sound</h2>
       <label>Volume {Math.round(s.volume * 100)}%
         <input type="range" min="0" max="1.2" step="0.01" value={s.volume} oninput={(e) => set('volume', e.currentTarget.valueAsNumber)} />
@@ -192,8 +148,5 @@
   dl { display: grid; grid-template-columns: auto 1fr; gap: 9px 20px; margin: 4px 0 0; }
   dt { white-space: nowrap; }
   dd { margin: 0; }
-  select { display: block; width: 100%; margin-top: 4px; font-weight: 600; }
-  .state { padding: 9px 14px; border-radius: 9px; background: var(--panel); font-weight: 600; width: 100%; }
-  .state.on { background: var(--accent); color: var(--on-accent); }
   .path { -webkit-user-select: text; user-select: text; word-break: break-word; }
 </style>

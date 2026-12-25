@@ -4,7 +4,7 @@ A launchpad for your computer keyboard. Load a song, cut it into clips, put the 
 
 ## Run it
 
-You need [Node.js](https://nodejs.org) 22 or newer, [Rust](https://rustup.rs), and the system parts Tauri lists for your computer at <https://v2.tauri.app/start/prerequisites/>. On Windows that is the Microsoft C++ Build Tools. On a Mac it is the Xcode Command Line Tools. On Linux, also install `libudev-dev`.
+You need [Node.js](https://nodejs.org) 22 or newer, [Rust](https://rustup.rs), and the system parts Tauri lists for your computer at <https://v2.tauri.app/start/prerequisites/>. On Windows that is the Microsoft C++ Build Tools. On a Mac it is the Xcode Command Line Tools.
 
 ```
 npm install
@@ -35,35 +35,6 @@ The installers are not signed, so Windows and macOS warn about an unknown develo
 
 **Cut groups** decide what stops what. Keys in the same group silence each other, so song clips follow on cleanly. Set drums to None so they ring over everything.
 
-## Light up your real keyboard
-
-Turn on **Light up my real keyboard** in Settings. Every light on screen then shows on the keys, about 30 times a second. Resting keys share one soft light, so colour always means something is playing.
-
-Pick your keyboard in the list, or leave it on Find it for me.
-
-| Keyboard | What it needs |
-| --- | --- |
-| Redragon K617 Fizz, K631 Pro, KS82-B | Nothing extra. Close the Redragon software first. Some editions don't offer live lighting over USB; Settings tells you if yours is one |
-| Wooting One, Two, 60HE, 80HE | Nothing extra. A One or Two from the first years may need newer firmware, from Wootility |
-| Keychron or Lemokey with QMK and coloured lights | Its cable, and firmware that has per-key lighting. Keychron Launcher updates it. These can't dim single keys, so resting keys are white |
-| Any keyboard with [Vial](https://get.vial.today) and a light under each key | Its cable |
-| Any keyboard that works with Windows Dynamic Lighting | Nothing extra. Uses the open USB lighting standard, so it works on Mac and Linux too |
-| Razer | Razer Synapse open, with Chroma Connect on |
-| SteelSeries | SteelSeries GG open |
-| Logitech, Corsair, HyperX, ASUS and anything else [OpenRGB](https://openrgb.org) can light | OpenRGB open, with its server started on the SDK Server tab. The keyboard needs a mode called Direct there. Without one it would save every change, which wears it out, so Tapdeck leaves it alone. So it does with the Skyloong GK104 Pro, the Mountain Everest 60 and Lenovo Legion 7 laptops of generation 7 to 9, whose Direct saves too |
-
-When you turn the switch off or close Tapdeck, the keyboard gets its own lighting back. With OpenRGB or a Redragon it is left on an even light: a Redragon shows its own again once it has been unplugged, because Tapdeck never writes to its storage. If Tapdeck is ever cut off and the lights stay frozen, unplug the keyboard for a moment.
-
-The Redragon protocol was worked out by owners, not published by Redragon, so this comes without any promise from them. One owner reports that live lighting can make some of these keyboards restart. If yours drops out three times in a minute, Tapdeck switches the lights off by itself, and they stay off until you turn them on again.
-
-On Linux, your user needs permission to reach the keyboard. Save this line as `/etc/udev/rules.d/70-k617.rules`, then unplug the keyboard and plug it back in:
-
-```
-KERNEL=="hidraw*", ATTRS{idVendor}=="258a", ATTRS{idProduct}=="0049", TAG+="uaccess"
-```
-
-For another keyboard that is lit straight over USB, put in its own two numbers, which `lsusb` shows.
-
 ## How the code is laid out
 
 | Where | What |
@@ -84,17 +55,11 @@ For another keyboard that is lit straight over USB, put in its own two numbers, 
 | `src/lib/player.svelte.ts` | Key presses, recording and playing takes |
 | `src/lib/metronome.svelte.ts` | The click to play to, alone or along with a take |
 | `src/lib/state.svelte.ts` | The open project, undo and saving |
-| `src/lib/keylights.svelte.ts` | Turning the lights on screen into colours for real keys |
-| `src-tauri/src/keylights` | Sending them, one file per kind of keyboard. Add one by implementing `Board` and listing it in `finder` |
 | `src-tauri/src/lib.rs` | Reading and writing files |
 
 A `.tapdeck` file is a zip with `project.json` and the audio. It includes the song itself, so only share ones you have the right to share.
 
 ## Thanks
-
-The Redragon lighting follows protocol notes from four MIT-licensed projects: [redragon-ks82b-rgb](https://github.com/Saka-CS/redragon-ks82b-rgb), [fizz-rgb-windows](https://github.com/armup31/fizz-rgb-windows), [fizz-lighting](https://github.com/irm-synth/fizz-lighting) and [redragon-k617](https://github.com/yourpwnguy/redragon-k617).
-
-The Wooting lighting follows [Wooting's own SDK](https://github.com/WootingKb/wooting-rgb-sdk). The lighting for Vial and Keychron follows their open firmware, [vial-qmk](https://github.com/vial-kb/vial-qmk) and [Keychron's QMK](https://github.com/Keychron/qmk_firmware). None of their code is in Tapdeck.
 
 Stems are separated by [SCNet](https://github.com/starrytong/SCNet) (MIT, code and weights), from the weights published in [Music-Source-Separation-Training](https://github.com/ZFTurbo/Music-Source-Separation-Training) (MIT) and converted with a script from [@audio/neural-separate](https://github.com/audiojs/neural) (MIT). It runs on [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT).
 

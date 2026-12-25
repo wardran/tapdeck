@@ -114,9 +114,6 @@ export interface Project {
   takes: Take[];
 }
 
-/** How to reach the real keyboard. */
-export type KeyRoute = 'auto' | 'redragon' | 'wooting' | 'keychron' | 'vial' | 'standard' | 'razer' | 'steelseries' | 'openrgb';
-
 export interface Settings {
   keyset: string;
   room: 'auto' | 'day' | 'dark';
@@ -126,12 +123,6 @@ export interface Settings {
   soft: boolean;
   /** Parts per beat on the Chop grid. */
   divisor: number;
-  /** Copy the lights to the real keyboard. */
-  keylights: boolean;
-  keyRoute: KeyRoute;
-  keyBrightness: number;
-  /** The even light under keys that are not playing. */
-  keyBase: number;
   /** Look for a new version when the app opens. */
   updates: boolean;
 }

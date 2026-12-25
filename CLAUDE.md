@@ -7,7 +7,7 @@ A launchpad for the computer keyboard: import a song, chop it into clips, put th
 - `npm ci`, then `npm run tauri dev` for the app or `npx vite` for the page alone in a browser
 - `npx svelte-check --tsconfig ./tsconfig.json`: must stay at 0 errors and 0 warnings
 - `cd src-tauri && cargo test --locked`
-- `npx vite build --mode preview-page` makes `dist-preview/`, a browser version without files on disk, exporting or keyboard lights
+- `npx vite build --mode preview-page` makes `dist-preview/`, a browser version without files on disk or exporting
 - `node scripts/licences.mjs` writes `public/licences.txt`, which Settings shows. Run it after adding, removing or updating a library or anything else by other people
 
 TypeScript is pinned to 5.9, because svelte-check doesn't work with 7.
@@ -30,7 +30,6 @@ The README has a table of the main files. In short:
 - `src/lib/player.svelte.ts`: key presses into sound, light and recordings.
 - `src/lib/stems/`: `net.ts` splits songs with the SCNet model (`public/stems/scnet.bin`), `split.ts` is the quick way without a model.
 - `src-tauri/src/updates.rs` and `src/lib/updater.svelte.ts`: finding, checking and installing updates. Building with `--features test-updates` lets `TAPDECK_TEST_UPDATES` point the app at a pretend GitHub.
-- `src-tauri/src/keylights/`: real keyboard lights, one file per kind of keyboard, listed in `finder` in `mod.rs`.
 
 ## How it should behave
 
@@ -53,13 +52,7 @@ The README has a table of the main files. In short:
 
 ## Careful
 
-- Keyboard lights: never send a command that is known to save anything on a keyboard, not even to put its own lighting back. That storage wears out, and the owner wants none of it. Send nothing to a device that hasn't been identified.
-- None of the light routes has been tried on real hardware yet. The OpenRGB route was tested with the real OpenRGB program, 0.9 and 1.1, and its built-in pretend keyboards: `"DebugDevices": {"devices": [{"type": "keyboard", "keyboard": true}]}` in `OpenRGB.json`. The Wooting route sends the same bytes as Wooting's own SDK, and the Vial and Keychron ones ran against the lighting code of the real firmware, built as a program. The others were only checked against their documentation and stand-ins.
-- Many keyboards in OpenRGB have no live mode, and its "custom mode" request then picks one that saves every change. So only a keyboard with a `Direct` mode that has a colour per light and isn't marked as saving is used, and `check_mode` makes sure it stays in that mode. Up to 0.15.0 nothing checked this. A few save in `Direct` too, though nothing marks them: `SAVES_ANYWAY` lists them, from reading OpenRGB's code for every keyboard, 0.9 to December 2026. Look again when OpenRGB adds keyboards.
-- Vial and Keychron keep lighting in memory until told to save. Never send the save commands: 0x09, or 0xA8 0x02 on a Keychron. Their own lighting is read first and put back at the end, so a keyboard whose lights are off is left alone.
-- A light route is given up after three errors in a minute only if it's `fragile`, meaning straight over USB, where the lights may have made the keyboard restart, or when someone picked another mode in OpenRGB. Lighting apps come and go, so those are always tried again.
-- The Attack Shark X68 HE was considered and dropped: it can't light single keys live.
-- The Mchose Ace 68 Air-II was tried and dropped before any release: the owner didn't want the risk. Its live lights worked, but the keyboard stayed dark after them.
+- Lighting up real keyboards (Redragon, Wooting, Keychron, Vial, Dynamic Lighting, Razer, SteelSeries, OpenRGB) was removed after 0.15.2: the owner didn't want the risk to people's keyboards. The code is under the tag v0.15.2. Don't bring it back unless asked. The Lights page and everything on screen stayed.
 - The page runs under the content security policy in `tauri.conf.json`. The stem splitter needs `wasm-unsafe-eval` and blob workers.
 - Stems must add up to the song they came from, at the same loudness. Their peaks can go over 1, which a WAV file can't hold, so the file is stored quieter and `gain` on the source makes up for it when it's loaded. Never even out a stem by itself. Until 0.14.1 they were; `stems/mend.ts` finds those when a project opens and puts them right.
 - Audio of removed songs and stems is deleted only when undo can't bring it back: when a project opens or closes (`app.tidy`).

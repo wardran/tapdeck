@@ -19,8 +19,6 @@ tauri-plugin-dialog = "2"
 serde_json = "1"
 percent-encoding = "2"
 serde = { version = "1", features = ["derive"] }
-# Talks to the keyboard over USB. The Mac option leaves typing alone while it does.
-hidapi = { version = "2.6", features = ["macos-shared-device"] }
 ureq = { version = "3", features = ["json"] }
 sha2 = "0.10.9"
 

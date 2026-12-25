@@ -1,12 +1,11 @@
 //! The part of Tapdeck that needs the computer itself. Everything musical happens
-//! in the webview; this side stores projects, writes the files the user exports
-//! and lights up the keyboard (see `keylights`). It also updates the app (see `updates`).
+//! in the webview; this side stores projects and writes the files the user exports.
+//! It also updates the app (see `updates`).
 //!
 //! Layout inside the app data folder:
 //!   projects/<project id>/project.json
 //!   projects/<project id>/audio/<file>
 
-mod keylights;
 mod updates;
 
 use std::{
@@ -19,11 +18,10 @@ use percent_encoding::percent_decode_str;
 use serde_json::Value;
 use tauri::{
     ipc::{Channel, InvokeBody, Request, Response},
-    AppHandle, Manager, RunEvent, State,
+    AppHandle, Manager,
 };
 use tauri_plugin_dialog::DialogExt;
 
-use keylights::{KeyLights, Route, Status};
 use updates::{Update, Updates};
 
 type Res<T> = Result<T, String>;
@@ -183,28 +181,6 @@ async fn projects_path(app: AppHandle) -> Res<String> {
     Ok(projects_dir(&app)?.display().to_string())
 }
 
-#[tauri::command]
-async fn keylights_start(lights: State<'_, KeyLights>, route: Route) -> Res<()> {
-    lights.start(keylights::finder(route));
-    Ok(())
-}
-
-#[tauri::command]
-async fn keylights_stop(lights: State<'_, KeyLights>) -> Res<()> {
-    lights.stop();
-    Ok(())
-}
-
-#[tauri::command]
-async fn keylights_frame(lights: State<'_, KeyLights>, request: Request<'_>) -> Res<()> {
-    lights.frame(&body_bytes(&request)?)
-}
-
-#[tauri::command]
-async fn keylights_status(lights: State<'_, KeyLights>) -> Res<Status> {
-    Ok(lights.status())
-}
-
 /// This version, and whether it can update itself.
 #[tauri::command]
 fn update_about(app: AppHandle) -> (String, bool) {
@@ -247,7 +223,6 @@ async fn update_install(app: AppHandle) -> Res<()> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(KeyLights::default())
         .manage(Updates::default())
         .setup(|app| {
             // On a small or strongly scaled screen the usual size would hang over the edge.
@@ -271,22 +246,13 @@ pub fn run() {
             audio_tidy,
             file_export,
             projects_path,
-            keylights_start,
-            keylights_stop,
-            keylights_frame,
-            keylights_status,
             update_about,
             update_check,
             update_download,
             update_install
         ])
-        .build(tauri::generate_context!())
-        .expect("Tapdeck could not start")
-        .run(|app, event| {
-            if let RunEvent::Exit = event {
-                app.state::<KeyLights>().stop();
-            }
-        });
+        .run(tauri::generate_context!())
+        .expect("Tapdeck could not start");
 }
 
 #[cfg(test)]

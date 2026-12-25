@@ -7,7 +7,6 @@
   import { engine } from './lib/audio';
   import { drag } from './lib/drag.svelte';
   import { isKey } from './lib/keys';
-  import { keylights } from './lib/keylights.svelte';
   import { hex } from './lib/palette';
   import { player } from './lib/player.svelte';
   import { app } from './lib/state.svelte';
@@ -116,7 +115,6 @@
     engine.volume = app.settings.volume;
     void app.start();
     void updater.start();
-    if (app.settings.keylights) void keylights.apply();
     const wake = () => engine.wake();
     addEventListener('pointerdown', wake);
     // A clicked button lets go of focus, so Space and Enter don't click it again while playing.
