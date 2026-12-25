@@ -2,6 +2,12 @@
 
 The newest version's list is shown in the app when it offers the update. Keep it short and plain.
 
+## 0.16.0
+
+- Tapdeck no longer lights up real keyboards, so nothing it does can wear one out. That part of Settings is gone.
+- The Lights page and all the lights on screen work as before.
+- If your keyboard still shows Tapdeck's lights after the update, unplug it for a moment.
+
 ## 0.15.2
 
 - The metronome in Chop starts and stops with the playback.
